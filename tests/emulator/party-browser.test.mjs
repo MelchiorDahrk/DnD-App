@@ -382,8 +382,14 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     assert.equal(await bob.page.$eval('#modal [name="amount"]',node=>node.value),'3');
     await press(bob.page,'#modal [data-action="hp-apply"][data-kind="damage"]');
     await waitForValue(bob.page,b.id,'hp',beforeHit-3);
+    phase='return to the party and dismiss the reviewed notice';
+    // Chromium can throttle the animation frames used by Locator.click in a
+    // background tab. Foreground the player before interacting with their inbox.
+    await bob.page.bringToFront();
     await press(bob.page,'.session-party-name');
-    await click(bob.page,'encounter-dismiss-hit');
+    const dismissHit='.encounter-inbox [data-action="encounter-dismiss-hit"]';
+    await bob.page.waitForSelector(dismissHit,{visible:true});
+    await press(bob.page,dismissHit);
     await bob.page.waitForFunction(()=>!document.querySelector('.encounter-inbox'));
     await bob.page.reload();
     await bob.page.waitForSelector(firstCard);
