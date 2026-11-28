@@ -224,6 +224,9 @@ function requireThat(condition, message) { if (!condition) throw new Error(`Inva
 const numberIn = (v,min,max) => typeof v==='number' && Number.isFinite(v) && v>=min && v<=max;
 const integerIn = (v,min,max) => Number.isInteger(v)&&numberIn(v,min,max);
 const string = (v,max=20000) => typeof v==='string'&&v.length<=max;
+export const validExtraDamage=parts=>parts===undefined||Array.isArray(parts)&&parts.length<=11&&parts.every(part=>
+  part&&string(part.formula,30)&&validDiceFormula(part.formula)&&string(part.type,60)&&part.type.trim()&&
+  (part.critical===undefined||typeof part.critical==='boolean'));
 function validateCharacter(c) {
   requireThat(c && typeof c==='object' && string(c.id,100) && /^[a-zA-Z0-9_-]+$/.test(c.id) && string(c.name,120) && c.name.trim(),'each character needs a safe ID and a name.');
   requireThat(string(c.playerName,120),'invalid player name.');
@@ -311,6 +314,7 @@ function validateCharacter(c) {
     requireThat(['normal','advantage','disadvantage'].includes(v.rollMode),'invalid attack roll mode.');
     requireThat(v.proficiencyMode===undefined||['auto','proficient','untrained'].includes(v.proficiencyMode),'invalid attack proficiency mode.');
     requireThat(validDiceFormula(v.damage),'invalid attack damage.');
+    requireThat(validExtraDamage(v.extraDamage),'invalid additional attack damage.');
     requireThat(v.weaponId===undefined||(string(v.weaponId,100)&&/^[a-z0-9-]*$/.test(v.weaponId)),'invalid attack weapon reference.');
     requireThat(v.mastery===undefined||['','Cleave','Graze','Nick','Push','Sap','Slow','Topple','Vex'].includes(v.mastery),'invalid attack mastery.');
     if(v.itemId!==undefined){

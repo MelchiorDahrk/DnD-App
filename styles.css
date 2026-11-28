@@ -627,6 +627,10 @@ html{scroll-padding-top:85px;scroll-padding-bottom:25px}button,a,input,select,te
 .roll-history-empty{display:grid;place-items:center;min-height:180px;color:var(--text-secondary)}
 
 .character-builder .form-field{min-width:0;margin-bottom:0}
+.attack-extra-editor{min-width:0;margin:0 0 14px;padding:10px;border:1px solid var(--border-subtle);border-radius:8px}
+.attack-extra-editor legend{padding:0 4px;font-size:11px;font-weight:600}
+.attack-extra-damage{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border-subtle)}
+.attack-extra-options{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .character-builder .form-field :is(select,input,textarea){width:100%;min-width:0}
 .character-builder>.form-field,.character-builder>.form-grid{margin-bottom:14px}
 .builder-progress{display:flex;justify-content:space-between;gap:12px;color:var(--text-secondary);font-size:.82rem}

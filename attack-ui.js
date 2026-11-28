@@ -1,5 +1,6 @@
 import {mod,rollDice,signed,validDiceFormula,wikiURL,inspirationPoints,spendInspiration} from './model.js';
-import {attackWeapon,attackMastery,attackContext,attackModeSummary,attackOutcome,damageFormula,rollAttackDamage,rerollAttackDie,toppleDC,hasWeaponProperty,attackDamageFeatures} from './attack-rules.js';
+import {attackWeapon,attackMastery,attackContext,attackModeSummary,attackOutcome,damageFormula,attackDamageParts,rollDamageParts,rollAttackDamage,rerollAttackDie,toppleDC,hasWeaponProperty,attackDamageFeatures} from './attack-rules.js';
+import {rollBreakdown} from './dice-roller.js';
 import {attackIconMarkup} from './item-icons.js';
 import {icon} from './icons.js';
 import {playAttackEffect} from './vfx.js';
@@ -11,14 +12,14 @@ const button=(action,label,attrs='',primary=false)=>`<button type="button" class
 const input=(label,name,value='',attrs='')=>`<label class="form-field">${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 const check=(label,name,checked=false)=>`<label class="check-field"><input type="checkbox" name="${name}" ${checked?'checked':''}>${label}</label>`;
 const select=(label,name,values,current)=>`<label class="form-field">${label}<select name="${name}">${values.map(([value,label])=>`<option value="${value}" ${value===current?'selected':''}>${label}</option>`).join('')}</select></label>`;
-const rollBreakdown=r=>`${r.rolls.length?esc(r.rolls.join(r.mode==='normal'?' + ':' & '))+(r.mode!=='normal'?` → ${r.natural}`:'')+(r.bonus?' '+signed(r.bonus):''):'Fixed damage'} = ${r.total}`;
-const resultMarkup=(r,label)=>`<div class="roll-modal combat-result"><div class="roll-expression">${esc(label)} · ${esc(r.expression)}${r.mode!=='normal'?' · '+r.mode:''}</div><div class="big-die">${icon('dice')}<strong>${r.total}</strong></div><div class="roll-breakdown">${rollBreakdown(r)}</div></div>`;
+const resultMarkup=(r,label)=>`<div class="roll-modal combat-result"><div class="roll-expression">${esc(label)} · ${esc(r.expression)}${r.mode!=='normal'?' · '+r.mode:''}</div><div class="big-die">${icon('dice')}<strong>${r.total}</strong></div><div class="roll-breakdown">${esc(rollBreakdown(r))}</div></div>`;
 let controller;
 
 export function openAttack({character:c,attack:initial,modal,setModal,recordRoll,onChange,damageOnly=false}) {
   controller?.abort();controller=new AbortController();
   const signal=controller.signal;
   let a=initial,options={},roll=null,outcome=null,damage=null,save=null,extras=[],usedFeatures=new Set(),cleaveUsed=false,lightUsed=false,clawUsed=false,extraKind='',mastery='';
+  const damageParts=()=>attackDamageParts(a,damageFormula(c,a,{twoHanded:options.twoHanded,omitAbility:['Cleave','Light extra attack'].includes(extraKind),keepAbility:extraKind==='Light extra attack'&&options.keepAbility}));
   function reset(next,kind='') {
     a=next;extraKind=kind;roll=null;outcome=null;damage=null;save=null;extras=[];usedFeatures=new Set();
     mastery=attackMastery(c,a);
@@ -117,9 +118,9 @@ export function openAttack({character:c,attack:initial,modal,setModal,recordRoll
     const modes=roll?`<p class="form-help combat-mode">${esc(attackModeSummary(context)||'Normal roll')}</p>${sourceDetails?`<details class="combat-details"><summary>Advantage &amp; Disadvantage sources</summary>${sourceDetails}</details>`:''}`:'';
     const inspiration=c.inspiration&&roll&&!damage&&!extras.length&&!save?`<div class="combat-inspiration"><p>Heroic Inspiration: ${inspirationPoints(c)} remaining. Spend 1 to reroll one die and keep its new value.</p>${roll.rolls.map((value,i)=>button('inspiration',`Reroll die ${i+1} (${value})`,`data-index="${i}"`)).join('')}</div>`:'';
     const specialCritical=roll&&outcome&&roll.natural!==1&&roll.natural!==20&&!damage&&!extras.length&&!save?`<p class="form-help">${button(outcome==='critical'?'hit':'critical',outcome==='critical'?'Use a normal hit':'Feature / target effect: critical hit')}</p>`:'';
-    const formula=damageFormula(c,a,{twoHanded:options.twoHanded,omitAbility:['Cleave','Light extra attack'].includes(extraKind),keepAbility:extraKind==='Light extra attack'&&options.keepAbility});
-    const damagePanel=outcome&&outcome!=='miss'?`<section class="combat-followup combat-damage"><h3>${outcome==='critical'?'Critical damage':'Damage'}</h3>${!roll&&!damage?check('Critical hit','directCritical',outcome==='critical'):''}<p>${esc(formula)}${outcome==='critical'?' · double dice, keep bonuses':''} · ${esc(a.type)}</p>${damage?resultMarkup(damage,a.type+' damage'):button('damage','Roll damage','',true)}</section>`:'';
-    const accuracy=roll&&damagePanel?`<details class="combat-accuracy"><summary>To hit: <strong>${roll.total}</strong> · Roll details${inspiration?' & reroll':''}</summary><p>${esc(roll.expression)}${roll.mode!=='normal'?' · '+roll.mode:''} · ${rollBreakdown(roll)}</p>${modes}${inspiration}${specialCritical}</details>`:'';
+    const parts=damageParts();
+    const damagePanel=outcome&&outcome!=='miss'?`<section class="combat-followup combat-damage"><h3>${outcome==='critical'?'Critical damage':'Damage'}</h3>${!roll&&!damage?check('Critical hit','directCritical',outcome==='critical'):''}<p>${parts.map(part=>esc(`${part.formula} ${part.type}`.trim())+(outcome==='critical'&&part.critical!==false?' (double dice)':'')).join(' + ')}</p>${damage?resultMarkup(damage,parts.length>1?'Total damage':`${a.type} damage`.trim()):button('damage','Roll damage','',true)}</section>`:'';
+    const accuracy=roll&&damagePanel?`<details class="combat-accuracy"><summary>To hit: <strong>${roll.total}</strong> · Roll details${inspiration?' & reroll':''}</summary><p>${esc(roll.expression)}${roll.mode!=='normal'?' · '+roll.mode:''} · ${esc(rollBreakdown(roll))}</p>${modes}${inspiration}${specialCritical}</details>`:'';
     const hitPanel=roll&&!damagePanel?`${resultMarkup(roll,'To hit')}${status}${modes}${inspiration}${specialCritical}`:status;
     const claws=roll&&!clawUsed&&/^Beast: Claws$/i.test(a.name)&&c.features.some(f=>/Form of the Beast/i.test(f.name))?`<section class="combat-followup"><h3>Beast Claws</h3><p>In Claws form during Rage, once on your turn after a claw attack in your Attack action, make one extra claw attack in that action. Confirm it is still available.</p>${button('claw','Extra claw attack')}</section>`:'';
     const reminders=[...context.warnings,a.notes].filter(Boolean);
@@ -151,8 +152,9 @@ export function openAttack({character:c,attack:initial,modal,setModal,recordRoll
       if(action==='damage'){
         if(damage||!outcome||outcome==='miss')return;
         if(!roll)outcome=modal.querySelector('[name="directCritical"]').checked?'critical':'hit';
-        const formula=damageFormula(c,a,{twoHanded:options.twoHanded,omitAbility:['Cleave','Light extra attack'].includes(extraKind),keepAbility:extraKind==='Light extra attack'&&options.keepAbility});
-        damage=rollAttackDamage(formula,outcome==='critical');recordRoll(damage,a.name+' · damage',{combatSounds:attackRollSounds('damage'),onReveal:()=>animate(damage,'damage')});render();return;
+        const parts=damageParts();
+        damage=rollDamageParts(parts,outcome==='critical');
+        recordRoll(damage,a.name+' · damage',{combatSounds:attackRollSounds('damage'),onReveal:()=>animate(damage,'damage',parts.length>1?'damage':a.type)});render();return;
       }
       if(action==='topple'){
         const target=modal.querySelector('[name="targetCon"]');if(!target.reportValidity())return;

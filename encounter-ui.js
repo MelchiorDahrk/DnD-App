@@ -1,7 +1,8 @@
-import {ABILITIES, mod, rollDice, signed, uid} from './model.js';
+import {ABILITIES, mod, signed, uid} from './model.js';
 import {icon, conditionIcon} from './icons.js';
 import {initiativeOrder, turnOrder} from './party-model.js';
-import {attackOutcome, rollAttackDamage} from './attack-rules.js';
+import {attackOutcome, rollDamageParts} from './attack-rules.js';
+import {rollBreakdown} from './dice-roller.js';
 import {CREATURE_ICONS, creatureArtPath, GENERIC_CREATURE, hasLEGOArt, readCreatureImage, resolveCreatureArt} from './creature-icons.js';
 import {
   ABILITY_KEYS, ACTION_GROUPS, activeCreature, CREATURE_CONDITIONS, creatureHealth, DEFAULT_CREATURE_VISIBILITY,
@@ -225,6 +226,7 @@ export function createEncounterUI(ui) {
     return `<section class="encounter-inbox panel-body" aria-label="Damage for your characters">${hits.map(hit => {
       const target = p.characters.find(c => c.ownerId === user()?.uid && c.characterId === hit.characterId);
       return `<article class="setting-row"><div><strong>${esc(hit.amount)} ${esc(hit.damageType)} damage</strong>
+        ${hit.damageBreakdown ? `<p>${esc(hit.damageBreakdown)}</p>` : ''}
         <p>${esc(hit.source)} → ${esc(target?.sheet.name || 'Your character')}</p></div><div class="cloud-actions">
         ${target ? action('review-hit', 'Open HP controls', dataId(hit.id)) : ''}
         ${action('dismiss-hit', 'Dismiss', dataId(hit.id), 'btn btn-ghost btn-sm')}</div></article>`;
@@ -544,7 +546,8 @@ export function createEncounterUI(ui) {
       const scores = {};
       for (const row of creatures) {
         const key = grouped ? `${row.templateId}:${row.initiativeMod}` : row.id;
-        if (!totals.has(key)) totals.set(key, rollDice(toHit(row.initiativeMod), mode).total);
+        if (!totals.has(key)) totals.set(key, ui.rollCreature(toHit(row.initiativeMod),
+          (grouped ? row.templateName : row.name) + ' initiative', mode, undefined, {historyOnly: true}).total);
         scores[row.id] = totals.get(key);
       }
       await change(p, encounter, {kind: 'initiative', scores});
@@ -556,56 +559,122 @@ export function createEncounterUI(ui) {
     }));
   }
 
+  const damageField = (name, index) => index ? `${name}-${index}` : name;
+  function attackResult(draft, total) {
+    if (total === '') return null;
+    if (draft.attack?.total === Number(total)) return draft.attack;
+    return {expression: 'Manual', rolls: [], total: Number(total), bonus: 0, mode: 'normal', natural: null};
+  }
+
   function attackDialog(row, index) {
     const entry = row.stats.actions[index];
     const partyId = party().id;
     const draft = {id: active.id, runId: active.run.id, creature: row.id, entry, partyId, operation: uid()};
     attackDraft = draft;
-    const targets = party().characters.map(c => [c.id, c.sheet.name]);
+    const targets = party().characters;
+    const parts = entry?.damage.length ? entry.damage : [{formula: '', type: ''}];
+    const usedTypes = new Set();
+    const damageRows = parts.map(({formula, type}, i) => {
+      const key = type.trim().toLowerCase();
+      // Some catalog actions list alternative or later damage under the same type.
+      const include = !row.templateId?.startsWith('srd-') || !usedTypes.has(key);
+      usedTypes.add(key);
+      return `<div class="encounter-damage-row" data-damage-index="${i}">
+        ${parts.length > 1 ? check(`Include component ${i + 1}`, damageField('include', i), include) : ''}
+        <fieldset class="encounter-damage-fields" ${include ? '' : 'disabled'}><div class="encounter-fields">
+          ${field('Damage dice or fixed amount', damageField('formula', i), formula, 'text', 'maxlength="30"')}
+          ${field('Damage type', damageField('damageType', i), type, 'text', 'maxlength="60"')}
+          ${input('Damage to report', damageField('amount', i), '', 0, 9999, false)}
+          ${parts.length > 1 ? check('Double dice on a critical hit', damageField('double', i), true) : ''}
+        </div></fieldset></div>`;
+    }).join('');
+    const targetRows = targets.map((c, t) => `<div class="encounter-target" data-target-index="${t}">
+      <label class="check-field"><input type="checkbox" name="target" value="${esc(c.id)}">${esc(c.sheet.name)}<small data-target-outcome></small></label>
+      <details data-target-adjust hidden><summary>Adjust damage for ${esc(c.sheet.name)}</summary>
+        <fieldset class="encounter-damage-fields" disabled><div class="encounter-fields">${parts.map(({type}, i) =>
+          `<div data-target-component="${i}">${input(type || (parts.length > 1 ? `Component ${i + 1}` : 'Damage'), `target-${t}-${i}`, '', 0, 9999, false)}</div>`
+        ).join('')}</div><p class="form-help">Leave blank to use the reported amount. Enter 0 for no damage.</p></fieldset>
+      </details></div>`).join('');
     setModal(esc(entry?.name || 'Record attack'), marker('attack', `<p>${esc(row.name)}${entry?.description ? ' · ' + esc(entry.description) : ''}</p>
-      ${select('Target character', 'target', [['', 'Choose a target'], ...targets], '')}
-      <div class="encounter-fields">${select('Roll mode', 'mode', [['normal', 'Normal'], ['advantage', 'Advantage'], ['disadvantage', 'Disadvantage']], 'normal')}
-      ${input('Attack total (optional)', 'attackTotal', '', -999, 999, false)}
-      ${entry?.damage.length ? select('Damage component', 'component', entry.damage.map((part, i) => [i, `${part.formula} ${part.type}`]), '0') : ''}
-      ${field('Damage dice or fixed amount', 'formula', entry?.damage[0]?.formula || '', 'text', 'maxlength="30"')}
-      ${input('Damage to report', 'amount', '', 0, 9999)}
-      ${field('Damage type', 'damageType', entry?.damage[0]?.type || '', 'text', 'maxlength="60"')}
-      ${check('Roll critical damage', 'critical', false)}
-      </div><div class="cloud-actions">${entry?.attack != null ? action('roll-attack', 'Roll attack') : ''}${action('roll-damage', 'Roll damage')}</div>
-      <p class="form-help" data-attack-outcome role="status"></p>
+      <fieldset class="level-choice encounter-targets"><legend>Targets</legend>${targetRows || '<p class="form-help">Share a character with the party to target them.</p>'}</fieldset>
+      <div class="encounter-fields">${entry?.attack != null ? select('Roll mode', 'mode', [['normal', 'Normal'], ['advantage', 'Advantage'], ['disadvantage', 'Disadvantage']], 'normal') : ''}
+      ${input('Attack total (optional)', 'attackTotal', '', -999, 999, false)}${check('Roll critical damage', 'critical', false)}</div>
+      ${entry?.attack != null ? `<div class="cloud-actions">${action('roll-attack', 'Roll attack')}</div>` : ''}
+      <fieldset class="level-choice"><legend>${parts.length > 1 ? 'Damage components' : 'Damage'}</legend>
+      ${parts.length > 1 ? '<p class="form-help">Include the components that apply to this use of the action.</p>' : ''}
+      ${damageRows}<div class="cloud-actions">${action('roll-damage', 'Roll damage')}</div></fieldset>
+      <p class="form-help" data-attack-roll role="status"></p><p class="form-help" data-damage-roll role="status"></p>
       <div class="encounter-dice"></div>
-      <p class="form-help">Check the hit and adjust reported damage for the table. The targeted player receives a damage notice.</p>
+      <p class="form-help">Reported damage applies to every selected target unless you enter an adjustment. Players who take damage can review their notice before changing HP.</p>
       ${actions('Publish to party', action('creature', 'Back to creature', dataId(row.id), 'btn left-action'))}`), data => run(async p => {
-      if (!data.get('target')) throw new Error('Choose a target character.');
       if (p !== draft.partyId) throw new Error('This attack belongs to another party.');
-      const total = data.get('attackTotal');
-      const attack = total === '' ? null : draft.attack?.total === Number(total) ? draft.attack :
-        {expression: 'Manual', rolls: [], total: Number(total), bonus: 0, mode: 'normal', natural: null};
-      await store().encounters.publishAttack(p, {...draft, action: entry?.name || 'Creature attack',
-        target: data.get('target'), amount: data.get('amount'), damageType: data.get('damageType'), attack, damage: draft.damage});
+      const selected = new Set(data.getAll('target'));
+      if (!draft.pending && !selected.size) throw new Error('Choose at least one target character.');
+      const reported = parts.flatMap((part, i) => parts.length > 1 && !data.has(damageField('include', i)) ? [] : [{
+        index: i, type: data.get(damageField('damageType', i)), amount: data.get(damageField('amount', i)) || '0'
+      }]);
+      const affected = targets.flatMap((target, t) => selected.has(target.id) ? [{id: target.id, damage: reported.map(({index, type, amount}) => ({
+        type, amount: data.get(`target-${t}-${index}`) || amount
+      }))}] : []);
+      const submission = draft.pending || {id: draft.id, runId: draft.runId, creature: draft.creature, operation: draft.operation,
+        action: entry?.name || 'Creature attack', targets: affected, attack: attackResult(draft, data.get('attackTotal')), damage: draft.damage};
+      const controls = [...form.querySelectorAll('input, select, [data-action^="encounter-roll-"]')].filter(control => !control.disabled);
+      controls.forEach(control => { control.disabled = true; });
+      try {
+        await store().encounters.publishAttack(p, submission);
+      } catch (error) {
+        if (error.code === 'encounter-partial-attack') {
+          draft.pending = submission;
+          form.querySelector('button[type="submit"]').textContent = 'Retry publishing';
+        } else {
+          controls.forEach(control => { control.disabled = false; });
+        }
+        throw error;
+      }
       modal.close();
       toast('Attack recorded for the party.');
       ui.refresh();
     }));
-    modal.querySelector('[name="component"]')?.addEventListener('change', event => {
-      const component = entry.damage[Number(event.target.value)];
-      modal.querySelector('[name="formula"]').value = component.formula;
-      modal.querySelector('[name="damageType"]').value = component.type;
-      draft.damage = null;
+    const form = modal.querySelector('form');
+    const updateTargets = () => {
+      const targetRows = form.querySelectorAll('[data-target-index]');
+      for (const row of targetRows) {
+        const adjust = row.querySelector('[data-target-adjust]');
+        adjust.hidden = !row.querySelector('[name="target"]').checked;
+        adjust.querySelector('fieldset').disabled = adjust.hidden;
+        for (const node of adjust.querySelectorAll('[data-target-component]')) {
+          const index = Number(node.dataset.targetComponent);
+          node.hidden = Boolean(parts.length > 1 && !form.elements[damageField('include', index)].checked);
+          const input = node.querySelector('input');
+          input.disabled = node.hidden;
+          node.querySelector('label').firstChild.textContent = form.elements[damageField('damageType', index)].value.trim() ||
+            (parts.length > 1 ? `Component ${index + 1}` : 'Damage');
+        }
+      }
+      showOutcome(draft, form);
+    };
+    form.addEventListener('input', event => {
+      const {name} = event.target;
+      if (name === 'attackTotal') form.querySelector('[data-attack-roll]').textContent = '';
+      if (/^(formula|damageType|critical|double|include)(-|$)/.test(name)) {
+        const row = event.target.closest('[data-damage-index]');
+        if (name.startsWith('include')) row.querySelector('fieldset').disabled = !event.target.checked;
+        draft.damage = null;
+        form.querySelector('[data-damage-roll]').textContent = '';
+      }
+      if (/^(target$|attackTotal$|damageType|include)/.test(name)) updateTargets();
     });
-    modal.querySelector('[name="target"]').addEventListener('change', () => showOutcome(draft, modal.querySelector('form')));
+    updateTargets();
   }
 
   function showOutcome(draft, form) {
-    if (!draft.attack) return;
-    const ac = party().characters.find(row => row.id === form.elements.target.value)?.sheet.ac;
-    const outcome = attackOutcome(draft.attack, ac);
-    form.querySelector('[data-attack-outcome]').textContent = {
-      critical: 'Natural 20 · critical hit',
-      hit: 'Meets the target’s listed AC',
-      miss: draft.attack.natural === 1 ? 'Natural 1 · miss' : 'Below the target’s listed AC'
-    }[outcome] || '';
-    form.elements.critical.checked = outcome === 'critical';
+    const attack = attackResult(draft, form.elements.attackTotal.value);
+    for (const node of form.querySelectorAll('[data-target-index]')) {
+      const target = node.querySelector('[name="target"]');
+      const ac = party().characters.find(row => row.id === target.value)?.sheet.ac;
+      const outcome = target.checked && attack ? attackOutcome(attack, ac) : null;
+      node.querySelector('[data-target-outcome]').textContent = {critical: 'Critical hit', hit: 'Meets AC', miss: 'Miss'}[outcome] || '';
+    }
   }
 
   function templateDialog(template) {
@@ -699,7 +768,7 @@ export function createEncounterUI(ui) {
     if (command === 'review-hit' || command === 'dismiss-hit') {
       const hit = p.encounterHits?.find(hit => hit.id === id && !hit.acknowledged);
       if (hit && command === 'review-hit' && p.characters.some(c => c.ownerId === user()?.uid && c.characterId === hit.characterId))
-        ui.reviewCreatureDamage(hit.characterId, hit.amount);
+        ui.reviewCreatureDamage(hit.characterId, hit.amount, hit.damageBreakdown);
       if (hit && command === 'dismiss-hit') run(p => store().encounters.acknowledge(p, id), false);
       return true;
     }
@@ -783,11 +852,23 @@ export function createEncounterUI(ui) {
             if (command === 'roll-attack') {
               attackDraft.attack = ui.rollCreature(toHit(attackDraft.entry.attack), 'Creature attack', form.elements.mode.value);
               form.elements.attackTotal.value = attackDraft.attack.total;
+              form.elements.critical.checked = attackDraft.attack.natural === 20;
+              form.querySelector('[data-attack-roll]').textContent = rollBreakdown(attackDraft.attack);
               showOutcome(attackDraft, form);
             } else {
-              const damage = rollAttackDamage(form.elements.formula.value, form.elements.critical.checked);
+              const rows = [...form.querySelectorAll('[data-damage-index]')].filter(row => !row.querySelector('fieldset').disabled);
+              if (!rows.length) throw new Error('Include at least one damage component.');
+              const partField = (row, name) => form.elements[damageField(name, Number(row.dataset.damageIndex))];
+              const parts = rows.map(row => ({
+                formula: partField(row, 'formula').value,
+                type: partField(row, 'damageType').value.trim(),
+                critical: partField(row, 'double')?.checked
+              }));
+              const damage = rollDamageParts(parts, form.elements.critical.checked);
+              if (parts.length === 1) damage.type = parts[0].type;
               attackDraft.damage = ui.rollCreature(damage.expression, 'Creature damage', 'normal', damage);
-              form.elements.amount.value = damage.total;
+              rows.forEach((row, i) => { partField(row, 'amount').value = damage.components?.[i].total ?? damage.total; });
+              form.querySelector('[data-damage-roll]').textContent = rollBreakdown(damage);
             }
           } catch (error) { toast(error.message, true); }
         }

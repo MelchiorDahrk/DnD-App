@@ -223,10 +223,11 @@ test('extra damage candidates respect Sneak Attack weapon eligibility',()=>{
 });
 
 test('new fields round-trip and invalid fields are rejected without requiring migration of old attacks',()=>{
-  const character=c();character.attacks=[{...attack('Greataxe'),mastery:'Cleave'}];
+  const character=c();character.attacks=[{...attack('Greataxe'),mastery:'Cleave',extraDamage:[{formula:'1d6',type:'Poison',critical:false}]}];
   const state={version:SAVE_VERSION,characters:[character],activeId:character.id,settings:{sound:false}};
   assert.deepEqual(parseBackup(JSON.stringify(state)),state);
   const legacy=structuredClone(state);delete legacy.characters[0].attacks[0].mastery;delete legacy.characters[0].attacks[0].weaponId;
+  delete legacy.characters[0].attacks[0].extraDamage;
   assert.deepEqual(parseBackup(JSON.stringify(legacy)),legacy);
   const oldCharacter=legacy.characters[0];
   oldCharacter.features=[{...defaultCharacters()[0].features[0],name:'Sharpshooter'}];
@@ -237,8 +238,8 @@ test('new fields round-trip and invalid fields are rejected without requiring mi
   assert.equal(attackContext(loaded.characters[0],loaded.characters[0].attacks[0],{distance:200}).mode,'normal','legacy named feat and weapon work after import');
   attackContext(loaded.characters[0],loaded.characters[0].attacks[0],{disabledSources:['saved-mode','condition-poisoned']});
   assert.equal(JSON.stringify(loaded),oldSave,'calculations and overrides never migrate or rewrite existing saves');
-  for(const [key,value] of [['mastery','Explode'],['weaponId','<script>']]){
+  for(const [key,value] of [['mastery','Explode'],['weaponId','<script>'],['extraDamage',[{formula:'2d1',type:'Poison'}]]]){
     const invalid=structuredClone(state);invalid.characters[0].attacks[0][key]=value;
-    assert.throws(()=>parseBackup(JSON.stringify(invalid)),/invalid attack/);
+    assert.throws(()=>parseBackup(JSON.stringify(invalid)),/invalid (additional )?attack/);
   }
 });

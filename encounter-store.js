@@ -1,4 +1,5 @@
 import {uid} from './model.js';
+import {partyTime} from './party-model.js';
 import {
   addCreatures, changeCreature, creatureId, creatureTemplate, encounterDefinition, encounterProjection,
   ENCOUNTER_BYTES, ENCOUNTER_LIMIT, integer, isCreatureId, isLiveEncounter, liveCreature, nextEncounterTurn,
@@ -63,8 +64,9 @@ export class EncounterStore {
   watchInbox(party, next, error) {
     const {s, db} = this.store;
     const hits = s.collection(db, `parties/${party}/encounterInbox/${this.store.uid}/hits`);
-    return s.onSnapshot(s.query(hits, s.orderBy('createdAt', 'desc'), s.limit(20)), snapshot =>
-      next(snapshot.docs.filter(doc => doc.data().createdAt).map(doc => ({id: doc.id, ...doc.data()}))), error);
+    return s.onSnapshot(s.query(hits, s.where('acknowledged', '==', false)), snapshot =>
+      next(snapshot.docs.map(doc => ({id: doc.id, ...doc.data()})).filter(hit => hit.createdAt)
+        .sort((a, b) => partyTime(b) - partyTime(a))), error);
   }
 
   async acknowledge(party, id) {
@@ -234,43 +236,82 @@ export class EncounterStore {
     tx.set(ref, {name, status, revision: revision + 1, payload: encode({roster, run})});
   }
 
-  async publishAttack(party, {id, runId, creature, target, action, attack, damage, amount, damageType, operation = uid()}) {
+  async publishAttack(party, {id, runId, creature, targets, target, action, attack, damage, amount, damageType, operation = uid()}) {
     const {s, db, uid: actorId} = this.store;
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(operation)) throw new Error('Invalid attack ID.');
-    const eventRef = this.ref(party, `activities/${operation}`);
-    return s.runTransaction(db, async tx => {
-      const [event, snapshot, share] = await Promise.all([
-        tx.get(eventRef),
-        tx.get(this.ref(party, `encounters/${id}`)),
-        tx.get(this.ref(party, `characters/${target}`))
-      ]);
-      if (event.exists()) return operation;
-      const encounter = definition(snapshot);
-      if (!isLiveEncounter(encounter) || encounter.run.id !== runId) throw new Error('This encounter is no longer running.');
-      const row = encounter.run.creatures.find(row => row.id === creature);
-      if (!row) throw new Error('This creature is no longer available.');
-      if (!share.exists()) throw new Error('Choose a character shared with the party.');
-      const {ownerId, characterId, sheet} = share.data();
-      const source = row.visible ? row.publicName || (row.identity ? row.name : 'Unknown creature') : 'Unknown creature';
-      const label = row.visible && row.identity ? String(action).slice(0, 120) : 'Creature attack';
-      const type = String(damageType || 'unspecified').trim().slice(0, 60) || 'unspecified';
-      const damageAmount = integer(amount, 0, 9999, 'Damage');
-      const createdAt = s.serverTimestamp();
-      const loggedRolls = row.visible && row.identity ? [attack, damage].filter(Boolean) : [];
-      loggedRolls.forEach((roll, index) => {
-        const {expression, rolls, total, bonus, mode, natural} = roll;
-        const message = {expression, rolls, total, bonus, mode, natural,
-          label: `${label} · ${roll === attack ? 'to hit' : type + ' damage'}`};
-        tx.set(this.ref(party, `activities/${operation}-${index}`), {
-          actorId, createdAt, characterId: '', name: source, kind: 'roll', result: JSON.stringify(message)
+    const legacy = targets === undefined;
+    const damageName = value => String(value || '').trim().slice(0, 60) || 'unspecified';
+    const distinct = new Map();
+    for (const entry of targets ?? [{id: target, damage: [{amount, type: damageType}]}]) {
+      if (!entry?.id || typeof entry.id !== 'string' || /[/]/.test(entry.id)) throw new Error('Choose a target character.');
+      if (distinct.has(entry.id)) continue;
+      if (!Array.isArray(entry.damage) || entry.damage.length > 12) throw new Error('Choose up to 12 damage components.');
+      const parts = entry.damage.map(part => ({type: damageName(part.type), amount: integer(part.amount, 0, 9999, 'Damage')}));
+      const applied = parts.filter(part => part.amount > 0);
+      const total = integer(applied.reduce((sum, part) => sum + part.amount, 0), 0, 9999, 'Total damage per target');
+      const type = applied.length > 1 ? 'mixed' : applied[0]?.type || parts[0]?.type || 'unspecified';
+      const breakdown = applied.length > 1 ? applied.map(part => `${part.amount} ${part.type}`).join(' + ') : '';
+      const key = legacy ? operation : `${operation}-target-${entry.id}`;
+      distinct.set(entry.id, {id: entry.id, key, total, type, breakdown});
+    }
+    const affected = [...distinct.values()];
+    if (!affected.length) throw new Error('Choose at least one target character.');
+
+    const encounterRef = this.ref(party, `encounters/${id}`);
+    const shareRef = entry => this.ref(party, `characters/${entry.id}`);
+    const activityRef = key => this.ref(party, `activities/${key}`);
+    // Validate the selection before sending any notices. Each target then gets
+    // its own atomic activity and inbox write within Firestore's rule-read limit.
+    if (affected.length > 1) {
+      const roster = await s.getDocsFromServer(s.collection(db, `parties/${party}/characters`));
+      const shared = new Set(roster.docs.map(doc => doc.id));
+      if (affected.some(entry => !shared.has(entry.id))) throw new Error('Choose characters shared with the party.');
+    }
+    for (const [index, entry] of affected.entries()) {
+      const eventRef = activityRef(entry.key);
+      await s.runTransaction(db, async tx => {
+        if ((await tx.get(eventRef)).exists()) return;
+        const [snapshot, share] = await Promise.all([tx.get(encounterRef), tx.get(shareRef(entry))]);
+        const encounter = definition(snapshot);
+        if (!isLiveEncounter(encounter) || encounter.run.id !== runId) throw new Error('This encounter is no longer running.');
+        const row = encounter.run.creatures.find(row => row.id === creature);
+        if (!row) throw new Error('This creature is no longer available.');
+        if (!share.exists()) throw new Error('Choose a character shared with the party.');
+        const source = row.visible ? row.publicName || (row.identity ? row.name : 'Unknown creature') : 'Unknown creature';
+        const createdAt = s.serverTimestamp();
+        if (index === 0 && row.visible && row.identity) {
+          const label = String(action).slice(0, 120);
+          [attack, damage].filter(Boolean).forEach((roll, index) => {
+            const {expression, rolls, total, bonus, mode, natural, components} = roll;
+            const kind = roll === attack ? 'to hit' : components ? 'damage' : `${damageName(roll.type || damageType)} damage`;
+            const message = {expression, rolls, total, bonus, mode, natural, components, label: `${label} · ${kind}`};
+            tx.set(activityRef(`${operation}-${index}`), {
+              actorId, createdAt, characterId: '', name: source, kind: 'roll', result: JSON.stringify(message)
+            });
+          });
+        }
+        const {key, total, type, breakdown} = entry;
+        const {ownerId, characterId, sheet} = share.data();
+        const damageText = breakdown || (total ? `${total} ${type}` : '0');
+        tx.set(eventRef, {actorId, createdAt, characterId: '', kind: 'encounter', name: source,
+          text: `targets ${sheet.name}${attack ? ` (attack ${attack.total})` : ''} · ${damageText} damage`});
+        if (total) tx.set(this.ref(party, `encounterInbox/${ownerId}/hits/${key}`), {
+          actorId, createdAt, characterId, source, amount: total, damageType: type, acknowledged: false,
+          ...(breakdown ? {damageBreakdown: breakdown} : {})
         });
+      }).catch(async error => {
+        // A competing commit can reach the create-only rules before Firestore
+        // retries the transaction. The activity is the receipt for its inbox write.
+        if (error.code === 'permission-denied') {
+          const committed = await s.getDocFromServer(eventRef).catch(() => null);
+          const event = committed?.data();
+          if (event?.actorId === actorId && event.kind === 'encounter') return;
+        }
+        if (!index) throw error;
+        throw Object.assign(new Error(`The attack was saved for some targets. Retry to finish publishing. ${error.message}`, {cause: error}),
+          {code: 'encounter-partial-attack'});
       });
-      tx.set(eventRef, {actorId, createdAt, characterId: '', kind: 'encounter', name: source,
-        text: `targets ${sheet.name}${attack ? ` (attack ${attack.total})` : ''} · ${damageAmount} ${type} damage`});
-      if (damageAmount) tx.set(this.ref(party, `encounterInbox/${ownerId}/hits/${operation}`), {
-        actorId, createdAt, characterId, source, amount: damageAmount, damageType: type, acknowledged: false
-      });
-      return operation;
-    });
+    }
+    return operation;
   }
 }

@@ -18,7 +18,9 @@ try{
     server=spawn(process.execPath,['scripts/serve.mjs'],{cwd:root,env:{...process.env,PORT:port},stdio:['ignore','pipe','pipe'],windowsHide:true});
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Server did not start')),10000);server.once('error',reject);server.stdout.once('data',()=>{clearTimeout(timer);resolve();});server.stderr.once('data',data=>reject(Error(String(data))));});
   }
-  browser=await puppeteer.launch({executablePath,browser:/firefox/i.test(executablePath)?'firefox':'chrome',headless:true,args:['--no-sandbox']});
+  const firefox=/firefox/i.test(executablePath);
+  browser=await puppeteer.launch({executablePath,browser:firefox?'firefox':'chrome',headless:true,
+    args:['--no-sandbox',...(firefox?[]:['--enable-unsafe-swiftshader','--use-angle=swiftshader'])]});
   const page=await browser.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.setViewport({width:1280,height:1000});await page.goto(base,{waitUntil:'networkidle0'});
   const initial=defaultPartyState(),c=initial.characters[1];initial.activeId=c.id;c.inspiration=true;
@@ -304,6 +306,26 @@ try{
     assert.ok(geometry.left>=0&&geometry.right<=width&&!geometry.overflow,`${width}px attack dialog fits`);
   }
   await close();await page.waitForFunction(()=>!document.querySelector('.vfx-layer'));
+  await page.setViewport({width:1280,height:1000});
+  await page.click('[data-action="attack"][data-id="longbow"]');
+  await page.click('[data-action="add-damage-part"]');
+  await page.type('[name="extraDamageFormula"]','2d6');
+  await page.type('[name="extraDamageType"]','Poison');
+  await page.click('[name="extraDamageCritical"]');
+  await page.click('#modal button[type="submit"]');
+  assert.deepEqual((await active()).attacks.find(a=>a.id==='longbow').extraDamage,[{formula:'2d6',type:'Poison',critical:false}]);
+  await page.click('[data-action="damage-roll"][data-id="longbow"]');
+  await page.click('[name="directCritical"]');
+  await dice([4,8,2,5]);await click('damage');
+  assert.match(await page.$eval('.combat-damage .roll-breakdown',n=>n.textContent),/Piercing.*4 \+ 8.*Poison \(2d6\) · 2 \+ 5 = 7/);
+  await close();
+  await page.evaluate(()=>location.hash='dice');
+  await page.waitForSelector('.history-row summary');
+  await page.click('.history-row summary');
+  assert.match(await page.$eval('.history-row[open] .history-breakdown',n=>n.textContent),/Piercing.*4 \+ 8.*Poison.*2 \+ 5/);
+  await page.evaluate(()=>location.hash='sheet');
+  await page.waitForSelector(`[data-action="attack-roll"][data-id="${axe.id}"]`);
+  await page.setViewport({width:390,height:844});
   await page.waitForFunction(()=>navigator.serviceWorker.controller);await page.setOfflineMode(true);await page.reload({waitUntil:'networkidle0'});
   // Reload restores scroll position; center the target above the persistent mobile nav.
   await page.$eval(`[data-action="attack-roll"][data-id="${axe.id}"]`,node=>node.scrollIntoView({block:'center'}));
@@ -318,5 +340,5 @@ try{
   await calmPage.click(`[data-action="attack-roll"][data-id="${axe.id}"]`);await calmPage.click(action('roll'));
   assert.ok(await calmPage.$('.vfx-calm'));assert.equal(await calmPage.$('.vfx-weapon'),null,'reduced motion creates no moving weapon');
   assert.deepEqual(errors,[]);
-  console.log('Attack browser checks passed: live summaries, individual overrides and reset, feat exceptions, damage-first results, all masteries, criticals, extra damage, resources, Inspiration, cover, range, editing, backup, mobile, reduced motion, and offline.');
+  console.log('Attack browser checks passed: live summaries, individual overrides and reset, feat exceptions, damage-first results, all masteries, criticals, typed damage and roll history, resources, Inspiration, cover, range, editing, backup, mobile, reduced motion, and offline.');
 }finally{await calmBrowser?.close();await browser?.close();server?.kill();}

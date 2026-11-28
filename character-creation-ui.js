@@ -189,7 +189,7 @@ export function openCharacterBuilder({setModal,onComplete,settings={},onRoll}) {
       draft.assignments={};
       draw({scroll:form.closest('dialog').scrollTop});
       document.querySelector('[data-builder-roll]').focus({preventScroll:true});
-      onRoll?.();
+      onRoll?.(draft.rolls);
     });
     form.querySelector('[data-wizard-spells]')?.addEventListener('click',()=>{
       saveFields(form);

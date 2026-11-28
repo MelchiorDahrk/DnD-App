@@ -23,9 +23,9 @@ import {arcaneRecoveryPlan,flexibleCastingOptions,spellSlotPlan,syncSpellSlots,v
 import {SPELL_CATALOG} from './progression-data.js';
 import {openCharacterBuilder} from './character-creation-ui.js';
 import {restRefreshes,restReminders} from './rest-rules.js';
-import {MASTERIES,attackWeapon,attackMastery,attacksPerAction} from './attack-rules.js';
+import {MASTERIES,attackWeapon,attackMastery,attacksPerAction,attackDamageParts} from './attack-rules.js';
 import {openAttack} from './attack-ui.js';
-import {beginDice,presentDice,clearDice,diceColorPreferences,DEFAULT_DICE_COLORS} from './dice-roller.js';
+import {beginDice,presentDice,clearDice,diceColorPreferences,DEFAULT_DICE_COLORS,rollBreakdown} from './dice-roller.js';
 import {diceControlsMarkup,mountDiceControls} from './dice-controls.js';
 import {sound,SOUND_CATEGORIES,playRollSound,playRollFeedback} from './sound.js';
 import {spellSoundEvent,equipSoundEvent} from './sound-events.js';
@@ -295,7 +295,7 @@ function renderCombat(c) {
   const hpScale=Math.max(c.maxHp,c.hp+c.tempHp),ac=armorClassDetails(c);
   return `<div class="combat-grid" data-sheet-group><div class="hp-block" ${sheetEntry('hp','Hit points')}><button type="button" class="hp-manage" data-action="hp" aria-label="${c.hp} of ${c.maxHp} hit points${c.tempHp?`, plus ${c.tempHp} temporary hit points`:''}. Apply damage, healing, or temporary HP" aria-haspopup="dialog"><span class="tiny-label hp-title">${icon('heart')}HIT POINTS${c.tempHp?` <span>+${c.tempHp} TEMP</span>`:''}</span><span class="hp-numbers"><strong>${c.hp}</strong><span>/ ${c.maxHp}</span></span><span class="hp-track${c.hp/c.maxHp<.3?' low':''}" role="progressbar" aria-label="Hit points" aria-valuemin="0" aria-valuemax="${c.maxHp}" aria-valuenow="${c.hp}" aria-valuetext="${c.hp} of ${c.maxHp} hit points${c.tempHp?`, plus ${c.tempHp} temporary hit points`:''}"><span class="hp-current" style="width:${c.hp/hpScale*100}%"></span>${c.tempHp?`<span class="hp-temp" style="width:${c.tempHp/hpScale*100}%"></span>`:''}</span></button></div><div class="combat-stat" ${sheetEntry('ac','Armor class')}><span class="tiny-label">ARMOR CLASS</span>${icon('shield')}<strong>${ac.total}</strong><small>${c.acOverride===undefined?'Automatic':'Override'}</small></div>${btn('initiative',`<span class="tiny-label">INITIATIVE</span>${icon('bolt')}<strong>${signed(initiative(c))}</strong><small>Tap to roll</small>`,'combat-stat',sheetEntry('initiative','Initiative'))}<div class="combat-stat" ${sheetEntry('speed','Speed')}><span class="tiny-label">SPEED</span>${icon('boot')}<strong>${walkingSpeed(c,c.trainingOrigins?armorSpeedPenalty(c):0)}<span style="font-size:10px"> ft.</span></strong><small>Walking${c.race==='Aarakocra'?` · Flying ${aarakocraFlyingSpeed(c)} ft.`:''}</small></div></div><div class="combat-notes"><span>Hit Dice · ${hitDicePools(c).map(pool=>`${pool.available}/${pool.max} d${pool.die}`).join(' · ')}</span></div><div class="combat-notes" data-ac-breakdown aria-live="polite"><span>${esc(ac.summary)}${ac.warnings.map(warning=>`<br>${esc(warning)}`).join('')}</span></div><div class="status-row" data-sheet-group>${btn('conditions',icon(c.conditions.length||c.exhaustion?'flag':'check')+esc([...c.conditions,...(c.exhaustion?['Exhaustion '+c.exhaustion]:[])].join(', ')||'No conditions.'),'btn btn-sm condition-summary',`${sheetEntry('conditions','Conditions')} aria-haspopup="dialog"`)}${renderConditionControls(c)}${renderInspiration(c)}</div>${c.defenses?`<div class="combat-notes" ${sheetEntry('defenses',SHEET_TEXT.defenses)}><span>${esc(c.defenses)}</span></div>`:''}${c.hp===0?`<div class="death-saves" ${sheetEntry('death-saves','Death saving throws')}><div class="death-counter">Success ${Array.from({length:3},(_,i)=>btn('death-counter','',i<c.deathSuccess?'active':'',`data-kind="success" data-value="${i<c.deathSuccess?i:i+1}" aria-label="Set ${i+1} death save successes"`)).join('')}</div><div class="death-counter">Failure ${Array.from({length:3},(_,i)=>btn('death-counter','',i<c.deathFailure?'active':'',`data-kind="failure" data-value="${i<c.deathFailure?i:i+1}" aria-label="Set ${i+1} death save failures"`)).join('')}</div>${btn('death-roll',icon('dice')+'Death save','btn btn-sm',`${c.deathSuccess>=3||c.deathFailure>=3?'disabled':''}`)}${c.deathSuccess>=3||c.deathFailure>=3?`<div class="death-message">${c.deathFailure>=3?'Three failures. Check with your DM.':'Stable. You’re still at 0 HP.'}</div>`:''}</div>`:''}`;
 }
-function renderAttack(c,a) {const hit=attackBonus(c,a);return `<div class="action-row" ${sheetEntry(a.id,a.name)}><div class="item-symbol">${attackIconMarkup(a,undefined,c.items)}</div><div class="action-info">${btn('attack',esc(a.name),'',`data-id="${a.id}" style="padding:0;text-align:left;font-size:11px;font-weight:600;margin-bottom:5px" aria-label="Edit ${esc(a.name)}"`)}<small style="display:block">${esc(a.type)}${a.range?' · '+esc(a.range):''}${a.rollMode!=='normal'?' · '+esc(a.rollMode):''}</small>${timingBadge(a,'attack')}${a.notes?`<small class="attack-notes">${esc(a.notes)}</small>`:''}</div><div class="action-rolls">${btn('attack-roll',icon('dice')+signed(hit),'roll-button',`data-id="${a.id}" aria-label="Roll ${esc(a.name)} to hit"`)}${btn('damage-roll',esc(a.damage),'roll-button damage-button',`data-id="${a.id}" aria-label="Roll ${esc(a.name)} damage"`)}</div></div>`;}
+function renderAttack(c,a) {const hit=attackBonus(c,a),parts=attackDamageParts(a),typedDamage=parts.length>1?parts.map(part=>`${part.formula} ${part.type}`.trim()).join(' + '):a.type;return `<div class="action-row" ${sheetEntry(a.id,a.name)}><div class="item-symbol">${attackIconMarkup(a,undefined,c.items)}</div><div class="action-info">${btn('attack',esc(a.name),'',`data-id="${a.id}" style="padding:0;text-align:left;font-size:11px;font-weight:600;margin-bottom:5px" aria-label="Edit ${esc(a.name)}"`)}<small style="display:block">${esc(typedDamage)}${a.range?' · '+esc(a.range):''}${a.rollMode!=='normal'?' · '+esc(a.rollMode):''}</small>${timingBadge(a,'attack')}${a.notes?`<small class="attack-notes">${esc(a.notes)}</small>`:''}</div><div class="action-rolls">${btn('attack-roll',icon('dice')+signed(hit),'roll-button',`data-id="${a.id}" aria-label="Roll ${esc(a.name)} to hit"`)}${btn('damage-roll',parts.length>1?'Damage':esc(a.damage),'roll-button damage-button',`data-id="${a.id}" aria-label="Roll ${esc(a.name)} damage"`)}</div></div>`;}
 function searchToolbar(placeholder,action='',label='') {return `<div class="toolbar"><label class="search-field">${icon('search')}<input id="search" type="search" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(query)}"></label>${action?btn(action,icon('plus')+label,'btn btn-primary'):''}</div>`;}
 const FILTER_ICONS={All:'grid',Favorites:'star',Equipped:'check',Weapon:'sword',Armor:'shield-outline',Gear:'bag',Consumable:'potion',Treasure:'coin',Pinned:'pin',Session:'journal',Quest:'flag',People:'people',Lore:'book',Personal:'sheet',Ready:'check',Cantrips:'spark',Concentration:'eye'};
 function listToolbar(placeholder,choices) {
@@ -375,7 +375,7 @@ function renderDice() {
     <form id="dice-form" class="dice-form">${diceControlsMarkup(diceSelection)}<div class="dice-roll-actions"><button type="submit" class="btn btn-primary">${icon('dice')}Roll dice</button><button type="submit" class="btn" value="quick">Quick roll</button></div></form>
     <div class="dice-modes">${['normal','advantage','disadvantage'].map(m=>btn('roll-mode',m[0].toUpperCase()+m.slice(1),`dice-mode${rollMode===m?' active':''}`,`data-mode="${m}" aria-pressed="${rollMode===m}" ${m!=='normal'&&!canUseRollMode()?'disabled':''}`)).join('')}</div>
     <p class="roll-detail" id="roll-detail" aria-live="polite">${lastRoll?esc(rollBreakdown(lastRoll)):'Choose your dice and roll.'}</p><p class="data-caption">Advantage & disadvantage apply to a single d20.</p></section>
-    <section class="panel"><div class="panel-heading"><h2>${icon('journal')}This session’s rolls</h2>${btn('clear-rolls','Clear','text-btn')}</div><div class="roll-history">${rollHistory.length?rollHistory.map(r=>`<div class="history-row"><div class="history-result">${r.total}</div><div><strong>${esc(r.label)}</strong><small>${esc(r.expression)}${r.mode!=='normal'?' · '+r.mode:''}${r.natural===20?' · Natural 20!':''}${r.natural===1?' · Natural 1':''}</small></div><time>${new Date(r.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</time></div>`).join(''):`<div class="roll-history-empty" aria-label="No rolls yet">${icon('dice')}</div>`}</div></section></div>`;
+    <section class="panel"><div class="panel-heading"><h2>${icon('journal')}This session’s rolls</h2>${btn('clear-rolls','Clear','text-btn')}</div><div class="roll-history">${rollHistory.length?rollHistory.map(r=>`<details class="history-row"><summary><span class="history-result">${r.total}</span><span class="history-label"><strong>${esc(r.label)}</strong><small>${esc(r.expression)}${r.mode!=='normal'?' · '+esc(r.mode):''}${r.natural===20?' · Natural 20!':''}${r.natural===1?' · Natural 1':''}</small></span><time>${new Date(r.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</time>${icon('chevron')}</summary><p class="history-breakdown">${esc(rollBreakdown(r))}</p></details>`).join(''):`<div class="roll-history-empty" aria-label="No rolls yet">${icon('dice')}</div>`}</div></section></div>`;
 }
 const wikiEntries=[['Classes','2024 progression & features.','people','classes'],['Spells','Revised spell descriptions.','spark','spells'],['Weapons','Properties & Weapon Mastery.','sword','weapons'],['Armor','Armor training & equipment.','shield','armor'],['Adventuring gear','Potions, tools, and supplies.','bag','adventuring-gear'],['Magic items','Current item rules.','star','wondrous-items'],['Backgrounds','Ability increases & Origin feats.','journal','backgrounds'],['Feats','Origin, General, and more.','bolt','feats'],['Species','Your character’s heritage.','leaf','species'],['Rules glossary','Conditions, rests, and actions.','compass','rules']];
 function renderWiki() {
@@ -466,7 +466,10 @@ function createCharacter() {
   const accountKey=cloud.storageKey();
   openCharacterBuilder({
     setModal,settings:state.settings,
-    onRoll:()=>sound.play('dice.multiple'),
+    onRoll:rolls=>{
+      sound.play('dice.multiple');
+      rolls.forEach(({dice,dropped,total},i)=>recordRoll({expression:'4d6 drop lowest',rolls:dice,dropped,total,bonus:0,mode:'normal',natural:null},`Ability score · roll ${i+1}`,{historyOnly:true}));
+    },
     onComplete:c=>{
       if(storageBlocked)throw new Error('Saving is paused to protect the existing backup. Enable saving in Settings to create a character.');
       if(accountKey!==cloud.storageKey())throw new Error('The active account changed. Start a new build on this account.');
@@ -572,7 +575,7 @@ function editCombat() {
   });
 }
 
-function showHP(kind='damage',amount=1) {const c=character();setModal('Hit Points',`<div class="hp-modal-display">${c.hp} <small>/ ${c.maxHp} HP</small></div><div class="hp-modal-temp">${c.tempHp?c.tempHp+' temporary hit points':'No temporary hit points'}</div>${field('Amount','amount',amount,'number','required min="0" max="9999" step="1" class="hp-input" autofocus')}<div class="hp-action-grid">${btn('hp-apply',icon('minus')+'Damage','btn btn-danger','data-kind="damage"')}${btn('hp-apply',icon('plus')+'Heal','btn btn-primary','data-kind="heal"')}${btn('hp-apply',icon('shield')+'Temp HP','btn','data-kind="temp"')}</div><p class="form-help">Damage uses temporary HP first. Temporary HP doesn’t stack; the higher value is kept. Check massive-damage and concentration rules with your DM.</p>`,data=>applyHP(data,kind));}
+function showHP(kind='damage',amount=1,damageBreakdown='') {const c=character();setModal('Hit Points',`<div class="hp-modal-display">${c.hp} <small>/ ${c.maxHp} HP</small></div><div class="hp-modal-temp">${c.tempHp?c.tempHp+' temporary hit points':'No temporary hit points'}</div>${damageBreakdown?`<p class="form-help">${esc(damageBreakdown)}</p>`:''}${field('Amount','amount',amount,'number','required min="0" max="9999" step="1" class="hp-input" autofocus')}<div class="hp-action-grid">${btn('hp-apply',icon('minus')+'Damage','btn btn-danger','data-kind="damage"')}${btn('hp-apply',icon('plus')+'Heal','btn btn-primary','data-kind="heal"')}${btn('hp-apply',icon('shield')+'Temp HP','btn','data-kind="temp"')}</div><p class="form-help">Damage uses temporary HP first. Temporary HP doesn’t stack; the higher value is kept. Check massive-damage and concentration rules with your DM.</p>`,data=>applyHP(data,kind));}
 function applyHP(data,kind) {const c=character();const n=num(data,'amount');if(!Number.isInteger(n)||n<0||n>9999)throw new Error('Enter an amount from 0 to 9,999.');const before={hp:c.hp,tempHp:c.tempHp};trackedHP(c,n,kind);if(kind==='damage'&&n>0)sound.play('combat.damage',{variant:0});modal.close();commit(kind==='damage'?`${n} damage taken.`:kind==='heal'?`${n} healing applied.`:`Temporary HP is now ${c.tempHp}.`);showHPFeedback(before,kind);}
 function showHPFeedback(before,kind,target='.hp-block') {
   const feedback=hpFeedback(before,character(),kind);
@@ -677,7 +680,7 @@ function updateItemDefenseFields(target) {
   input('itemAcBonus').value='';input('wielding').value='Automatic';input('acCondition').value=profile.condition;
   input('requiresAttunement').checked=profile.requiresAttunement;input('attuned').checked=false;
 }
-function editItem(id) {const c=character(),existing=c.items.find(i=>i.id===id),i=existing||{name:'',category:'Gear',qty:1,weight:0,equipped:false,description:'',wiki:''},uses=itemUses(i),defaults=attackFromEquipment(i,c),attack=itemAttack(c,i)||{...defaults,damage:defaults.damage||'1d6'};setModal(existing?'A closer look at your gear.':'Something for your pack.',`${catalogPicker('item',c,state.settings,i)}<input type="hidden" name="catalogId" value="${esc(i.catalogId||'')}"><div class="form-grid">${field('Item name','name',i.name,'text','required maxlength="200" data-full')}${timingField(i)}${select('Category','category',['Weapon','Armor','Gear','Consumable','Treasure'],i.category)}${field('Quantity','qty',i.qty,'number','required min="0" max="99999" step="1"')}${field('Weight each (lb.)','weight',i.weight,'number','required min="0" max="99999" step="any"')}${field('Reference link (optional)','wiki',i.wiki,'url','maxlength="2000" placeholder="https://dnd2024.wikidot.com/…"')}${textarea('Description / item notes','description',i.description,4)}</div>${itemDefenseFields(i)}<fieldset class="item-use-settings" data-item-attack-fields><legend>Weapon action</legend><p class="form-help">This weapon has a linked action on your sheet. Editing either keeps the weapon name and attack settings together. Removing the weapon removes its action.</p><div class="form-grid">${attackFields(c,attack)}</div></fieldset><fieldset class="item-use-settings"><legend>Limited uses</legend><div class="form-grid">${field('Uses per item (0 = unlimited)','maxUses',uses.maxUses,'number','required min="0" max="99999" step="1"')}${field('Uses remaining in current item','usesLeft',uses.usesLeft,'number','required min="0" max="99999" step="1"')}</div><label class="check-field"><input type="checkbox" name="consumeOnEmpty" ${uses.consumeOnEmpty?'checked':''}>Use up one item when its uses run out</label><p class="form-help">For kits and ammunition bundles, the next item starts full. Leave unchecked for rechargeable items; edit remaining uses when recharging.</p></fieldset>${itemIconPicker(i)}<label class="check-field"><input type="checkbox" name="equipped" ${i.equipped?'checked':''}>Equipped</label><p class="form-help">Drinking or administering a potion uses a Bonus Action under the 2024 rules. An ordinary Potion of Healing rolls 2d4 + 2 and heals this character. Other consumables reduce their quantity only.</p>${actions(existing?'Save item':'Add to pack',existing?btn('delete-entry',icon('trash'),'btn btn-danger left-action',`data-type="items" data-id="${id}" aria-label="Delete item"`):'')}`,data=>{
+function editItem(id) {const c=character(),existing=c.items.find(i=>i.id===id),i=existing||{name:'',category:'Gear',qty:1,weight:0,equipped:false,description:'',wiki:''},uses=itemUses(i),defaults=attackFromEquipment(i,c),attack=itemAttack(c,i)||{...defaults,damage:defaults.damage||'1d6'};setModal(existing?'A closer look at your gear.':'Something for your pack.',`${catalogPicker('item',c,state.settings,i)}<input type="hidden" name="catalogId" value="${esc(i.catalogId||'')}"><div class="form-grid">${field('Item name','name',i.name,'text','required maxlength="200" data-full')}${timingField(i)}${select('Category','category',['Weapon','Armor','Gear','Consumable','Treasure'],i.category)}${field('Quantity','qty',i.qty,'number','required min="0" max="99999" step="1"')}${field('Weight each (lb.)','weight',i.weight,'number','required min="0" max="99999" step="any"')}${field('Reference link (optional)','wiki',i.wiki,'url','maxlength="2000" placeholder="https://dnd2024.wikidot.com/…"')}${textarea('Description / item notes','description',i.description,4)}</div>${itemDefenseFields(i)}<fieldset class="item-use-settings" data-item-attack-fields><legend>Weapon action</legend><p class="form-help">This weapon has a linked action on your sheet. Editing either keeps the weapon name and attack settings together. Removing the weapon removes its action.</p><div class="form-grid">${attackFields(c,attack)}</div>${extraDamageEditor(attack)}</fieldset><fieldset class="item-use-settings"><legend>Limited uses</legend><div class="form-grid">${field('Uses per item (0 = unlimited)','maxUses',uses.maxUses,'number','required min="0" max="99999" step="1"')}${field('Uses remaining in current item','usesLeft',uses.usesLeft,'number','required min="0" max="99999" step="1"')}</div><label class="check-field"><input type="checkbox" name="consumeOnEmpty" ${uses.consumeOnEmpty?'checked':''}>Use up one item when its uses run out</label><p class="form-help">For kits and ammunition bundles, the next item starts full. Leave unchecked for rechargeable items; edit remaining uses when recharging.</p></fieldset>${itemIconPicker(i)}<label class="check-field"><input type="checkbox" name="equipped" ${i.equipped?'checked':''}>Equipped</label><p class="form-help">Drinking or administering a potion uses a Bonus Action under the 2024 rules. An ordinary Potion of Healing rolls 2d4 + 2 and heals this character. Other consumables reduce their quantity only.</p>${actions(existing?'Save item':'Add to pack',existing?btn('delete-entry',icon('trash'),'btn btn-danger left-action',`data-type="items" data-id="${id}" aria-label="Delete item"`):'')}`,data=>{
     const maxUses=num(data,'maxUses'),usesLeft=num(data,'usesLeft');if(usesLeft>maxUses)throw new Error('Remaining uses cannot exceed uses per item.');
     const attackFields=textValue(data,'category')==='Weapon'?readAttack(data):null;
     if(attackFields&&!itemAttack(c,i)&&c.attacks.length>=2000)throw new Error('Your action list is full. Remove an action before adding a weapon.');
@@ -711,6 +714,12 @@ function editCurrency(denomination) {
 
 function editNote(id) {const c=character(),existing=c.notes.find(n=>n.id===id),n=existing||{title:'',body:'',tag:'Session',pinned:false};setModal(existing?'Back to the story.':'A page for your next adventure.',`<div class="form-grid">${field('Note title','title',n.title,'text','required maxlength="200" data-full placeholder="A name, a clue, a questionable plan…"')}${select('Category','tag',['Session','Quest','People','Lore','Personal'],n.tag)}${textarea('Your notes','body',n.body,10,100000)}</div><label class="check-field"><input name="pinned" type="checkbox" ${n.pinned?'checked':''}>Pin this note to your character sheet</label>${actions('Save note',existing?btn('delete-entry',icon('trash'),'btn btn-danger left-action',`data-type="notes" data-id="${id}" aria-label="Delete note"`):'')}`,data=>{const note={id:existing?.id||uid(),title:textValue(data,'title'),body:String(data.get('body')||''),tag:textValue(data,'tag'),pinned:data.has('pinned'),updated:new Date().toISOString()};if(existing)Object.assign(existing,note);else c.notes.unshift(note);modal.close();commit('A little piece of the story, saved.');});}
 function viewNote(id) {const n=character().notes.find(n=>n.id===id);if(!n)return;sound.play('book.page');setModal(esc(n.title),`<div class="note-preview-tag">${esc(n.tag)} · ${new Date(n.updated).toLocaleDateString()}</div><div class="detail-paragraph">${esc(n.body)}</div><div class="modal-actions">${btn('close','Close','btn')}${btn('note',icon('edit')+'Edit note','btn btn-primary',`data-id="${n.id}"`)}</div>`);}
+function extraDamageFields(part={}) {
+  return `<div class="attack-extra-damage" data-extra-damage-row><div class="form-grid">${field('Dice or fixed amount','extraDamageFormula',part.formula,'text','required maxlength="30" placeholder="2d6"')}${field('Damage type','extraDamageType',part.type,'text','required maxlength="60" placeholder="Poison"')}</div><div class="attack-extra-options"><label class="check-field"><input name="extraDamageCritical" type="checkbox" ${part.critical!==false?'checked':''}>Double dice on a critical hit</label>${btn('remove-damage-part','Remove','text-btn','aria-label="Remove damage component"')}</div></div>`;
+}
+function extraDamageEditor(a) {
+  return `<fieldset class="attack-extra-editor" data-extra-damage-editor><legend>Additional damage</legend><div data-extra-damage-rows>${(a.extraDamage||[]).map(extraDamageFields).join('')}</div>${btn('add-damage-part','Add damage component','btn btn-sm',(a.extraDamage?.length||0)>=11?'disabled':'')}</fieldset>`;
+}
 function attackFields(c,a) {
   const weaponId=attackWeapon(a)?.id||'',mastery=attackMastery(c,a);
   return `<label class="form-field">Weapon rules<select name="weaponId"><option value="">Custom / no weapon properties</option>${WEAPONS.filter(w=>w.id===weaponId||contentEnabled(w,state.settings,'item')).map(w=>`<option value="${w.id}" ${w.id===weaponId?'selected':''}>${esc(w.name)}</option>`).join('')}</select></label><label class="form-field">Unlocked mastery<select name="mastery"><option value="">None / not unlocked</option>${MASTERIES.map(m=>`<option value="${m}" ${m===mastery?'selected':''}>${m}</option>`).join('')}</select></label>${select('Attack ability','ability',Object.keys(ABILITIES),a.ability)}${select('Attack roll mode','rollMode',['normal','advantage','disadvantage'],a.rollMode)}${field('Additional attack bonus','bonus',a.bonus,'number','required min="-99" max="99" step="1"')}${field('Damage dice or fixed amount (include modifier)','damage',a.damage,'text','required maxlength="30" placeholder="1d8+4"')}${field('Damage type','type',a.type,'text','maxlength="100"')}${field('Range / reach','range',a.range,'text','maxlength="100"')}${textarea('Attack notes / alternate damage','notes',a.notes,3)}<label class="check-field"><input name="proficient" type="checkbox" ${a.proficient?'checked':''}>Add proficiency bonus for custom attacks</label>${select('Weapon proficiency','proficiencyMode',['auto','proficient','untrained'],a.proficiencyMode||'auto')}<p class="form-help">Auto uses your selections in Skills → Proficiencies for known weapons. Choose an override for a specific feature or table ruling.</p><p class="form-help">Select a mastery only when a feature unlocks it for this weapon. Weapon rules support renamed magic weapons; choose Custom for spells and natural attacks. Attack accuracy updates from your scores and proficiency; keep the saved damage formula’s ability modifier current. The guided attack checks Heavy, range, cover, conditions, critical hits, and mastery follow-ups. Exhaustion reduces accuracy, never damage.</p>`;
@@ -718,7 +727,13 @@ function attackFields(c,a) {
 function readAttack(data) {
   const damage=textValue(data,'damage');
   if(!validDiceFormula(damage))throw new Error('Use damage dice like 1d8+4 or a fixed amount.');
-  return {name:textValue(data,'name'),actionType:textValue(data,'actionType'),weaponId:textValue(data,'weaponId'),mastery:textValue(data,'mastery'),ability:textValue(data,'ability'),bonus:num(data,'bonus'),proficient:data.has('proficient'),proficiencyMode:textValue(data,'proficiencyMode'),rollMode:textValue(data,'rollMode'),damage,type:textValue(data,'type'),range:textValue(data,'range'),notes:textValue(data,'notes')};
+  const extraDamage=[...modal.querySelectorAll('[data-extra-damage-row]')].map(row=>{
+    const formula=row.querySelector('[name="extraDamageFormula"]').value.trim();
+    const type=row.querySelector('[name="extraDamageType"]').value.trim();
+    if(!validDiceFormula(formula)||!type)throw new Error('Enter a dice formula or fixed amount and a type for each additional damage component.');
+    return {formula,type,critical:row.querySelector('[name="extraDamageCritical"]').checked};
+  });
+  return {name:textValue(data,'name'),actionType:textValue(data,'actionType'),weaponId:textValue(data,'weaponId'),mastery:textValue(data,'mastery'),ability:textValue(data,'ability'),bonus:num(data,'bonus'),proficient:data.has('proficient'),proficiencyMode:textValue(data,'proficiencyMode'),rollMode:textValue(data,'rollMode'),damage,type:textValue(data,'type'),range:textValue(data,'range'),notes:textValue(data,'notes'),extraDamage};
 }
 function updateItemAttackFields(target) {
   const fields=modal.querySelector('[data-item-attack-fields]');
@@ -738,7 +753,7 @@ function updateItemAttackFields(target) {
 function editAttack(id) {
   const c=character(),existing=c.attacks.find(a=>a.id===id),a=existing||{name:'',ability:'str',bonus:0,proficient:true,damage:'1d6',type:'Slashing',range:'5 ft.',notes:'',rollMode:'normal',weaponId:'',mastery:''};
   const linked=c.items.find(item=>item.id===existing?.itemId);
-  setModal(existing?'Fine-tune your attack.':'Your next move.',`${catalogPicker('attack',c,state.settings)}${linked?'<p class="form-help">Linked to your pack weapon. Its name and action type update here too.</p>':''}<div class="form-grid">${field('Attack name','name',a.name,'text','required maxlength="200" data-full')}${timingField(a)}${attackFields(c,a)}</div>${actions('Save attack',existing?btn('delete-entry',icon('trash'),'btn btn-danger left-action',`data-type="attacks" data-id="${id}" aria-label="Delete attack"`):'')}`,data=>{
+  setModal(existing?'Fine-tune your attack.':'Your next move.',`${catalogPicker('attack',c,state.settings)}${linked?'<p class="form-help">Linked to your pack weapon. Its name and action type update here too.</p>':''}<div class="form-grid">${field('Attack name','name',a.name,'text','required maxlength="200" data-full')}${timingField(a)}${attackFields(c,a)}</div>${extraDamageEditor(a)}${actions('Save attack',existing?btn('delete-entry',icon('trash'),'btn btn-danger left-action',`data-type="attacks" data-id="${id}" aria-label="Delete attack"`):'')}`,data=>{
     const attack={...readAttack(data),id:existing?.id||uid()};
     if(existing)Object.assign(existing,attack);else c.attacks.push(attack);
     if(linked){linked.name=attack.name;linked.actionType=attack.actionType;linked.weaponId=attack.weaponId;equipItem(c,linked,linked.equipped);}
@@ -895,7 +910,7 @@ function castSpell(id) {
       if(!slot||slot.used>=slot.max||choice.secondary&&slot.level!==choice.slot+1)throw new Error('That slot is no longer available.');
       const level=choice.slot+1;
       const recall=level<=4&&c.features.some(f=>f.catalogId==='epic-boons-boon-boon-of-spell-recall'||!f.catalogId&&f.name==='Boon of Spell Recall'&&!f.wiki?.includes('dnd5e.wikidot.com'));
-      const die=recall?randomDie(4):0;
+      const die=recall?recordRoll(rollDice('1d4'),s.name+' · Spell Recall',{historyOnly:true}).total:0;
       if(die!==level)slot.used++;
       if(recall)recallMessage=` Spell Recall rolled ${die}. ${die===level?'Slot retained.':'Slot spent.'}`;
     }
@@ -918,7 +933,6 @@ function castSpell(id) {
   selection?.addEventListener('change',updateAbility);
 }
 
-function rollBreakdown(r) {if(!r.rolls.length)return `Fixed result: ${r.total}`;return `${r.rolls.join(r.mode==='normal'?' + ':' & ')}${r.mode!=='normal'?` → ${r.mode==='advantage'?'higher':'lower'} die`:''}${r.bonus?' '+signed(r.bonus):''} = ${r.total}`;}
 function performRoll(expression,label='Dice roll',mode='normal',inDialog=true,result=null,featureId='',{quick=false,...partyOptions}={}) {
   clearEffects();
   const r=recordRoll(result||rollDice(expression,mode),label,{celebrate:!quick,quick,inlineParty:!inDialog&&route==='party',partyOptions});
@@ -929,8 +943,9 @@ function performRoll(expression,label='Dice roll',mode='normal',inDialog=true,re
 function afterRoll(result,callback) {
   result.finished.then(status=>{if(lastRoll===result&&status!=='cancelled')callback();});
 }
-function recordRoll(result,label,{criticalFeedback=true,combatSounds,celebrate=false,onReveal,quick=false,inlineParty=false,partyOptions={},presentationHost}={}) {
+function recordRoll(result,label,{criticalFeedback=true,combatSounds,celebrate=false,onReveal,quick=false,inlineParty=false,partyOptions={},presentationHost,historyOnly=false}={}) {
   const r={...result,label,criticalFeedback,combatSounds,quick,time:Date.now()};lastRoll=r;rollHistory.unshift(r);rollHistory=rollHistory.slice(0,50);
+  if(historyOnly){if(route==='dice')render();return r;}
   if(r.rolls.length&&!quick)beginDice();
   cloud.broadcastRoll(r,label,{...partyOptions,inline:inlineParty}).catch(error=>toast('Party roll could not be shared: '+error.message,true));
   let finish;
@@ -971,7 +986,11 @@ document.addEventListener('click',event=>{
   try {
     if(cloud.handle(action,el))return;
     switch(action){
-      case 'catalog-variant-roll':rollCatalogVariant(el);break;
+      case 'catalog-variant-roll':{
+        const roll=rollCatalogVariant(el);
+        if(roll)recordRoll(roll.result,roll.label,{historyOnly:true});
+        break;
+      }
       case 'sources-all':case 'sources-none':{
         state.settings.hiddenSources=action==='sources-none'?CONTENT_SOURCES.map(source=>source.id):[];
         document.querySelectorAll('[data-content-source]').forEach(input=>input.checked=action==='sources-all');
@@ -1058,6 +1077,15 @@ document.addEventListener('click',event=>{
       case 'view-note':viewNote(id);break;
       case 'pin-note':{const n=c.notes.find(n=>n.id===id);n.pinned=!n.pinned;commit(n.pinned?'Note pinned to your sheet.':'Note unpinned.');break;}
       case 'attack':editAttack(id);break;
+      case 'add-damage-part':case 'remove-damage-part':{
+        const editor=el.closest('[data-extra-damage-editor]'),rows=editor.querySelector('[data-extra-damage-rows]');
+        const add=editor.querySelector('[data-action="add-damage-part"]');
+        if(action==='add-damage-part'&&rows.children.length<11){
+          rows.insertAdjacentHTML('beforeend',extraDamageFields());
+          rows.lastElementChild.querySelector('input').focus();
+        }else if(action==='remove-damage-part'){el.closest('[data-extra-damage-row]').remove();add.disabled=false;add.focus();}
+        add.disabled=rows.children.length>=11;break;
+      }
       case 'attack-roll':startAttack(id);break;
       case 'damage-roll':startAttack(id,true);break;
       case 'feature':editFeature(id);break;
@@ -1171,13 +1199,13 @@ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();ins
 modal.addEventListener('close',()=>{sound.stopAmbience();clearDice();cloud.deferred();});
 modal.addEventListener('cancel',()=>sound.stopAmbience());
 modal.addEventListener('click',event=>{if(event.target===modal){const r=modal.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)modal.close();}});
-const cloud=createCloudUI({esc,btn,field,actions,setModal,modal,toast,getState:()=>state,setState:(next,{blocked=false,error=''}={})=>{trainingEditingId=null;state=next;storageBlocked=blocked;storageError=error;sound.configure({enabled:state.settings.sound});},render,navigate,commit,deleteCharacter,openRest:showRest,roll:performRoll,rollCreature:(expression,label,mode='normal',result)=>recordRoll(result||rollDice(expression,mode),label,{partyOptions:{privateRoll:true},presentationHost:modal.querySelector('.encounter-dice')}),
-  reviewCreatureDamage:(id,amount)=>{
+const cloud=createCloudUI({esc,btn,field,actions,setModal,modal,toast,getState:()=>state,setState:(next,{blocked=false,error=''}={})=>{trainingEditingId=null;state=next;storageBlocked=blocked;storageError=error;sound.configure({enabled:state.settings.sound});},render,navigate,commit,deleteCharacter,openRest:showRest,roll:performRoll,rollCreature:(expression,label,mode='normal',result,{historyOnly=false}={})=>recordRoll(result||rollDice(expression,mode),label,{historyOnly,partyOptions:{privateRoll:true},presentationHost:modal.querySelector('.encounter-dice')}),
+  reviewCreatureDamage:(id,amount,damageBreakdown)=>{
     if(!state.characters.some(c=>c.id===id)){toast('Sync this character to this device before opening the HP controls.',true);return;}
     state.activeId=id;
     persist({remote:true});
     navigate('sheet');
-    showHP('damage',amount);
+    showHP('damage',amount,damageBreakdown);
   },
   persist:()=>persist(),saveRemote:()=>persist({remote:true})});
 if(!storageBlocked)persist();

@@ -11,6 +11,8 @@ import {walletTotal} from '../../shop-model.js';
 
 test('party browser: layout, DM assignment, initiative, transfers, rests, stores, and Session Mode',{timeout:180000},async()=>{
   const root=resolve(import.meta.dirname,'../..'),assetRoot=process.env.QUESTLOG_TEST_BUILD?resolve(root,process.env.QUESTLOG_TEST_BUILD):root,diagnostics=resolve(root,'.tmp/browser-diagnostics/party');
+  const emulatorConfig={host:'127.0.0.1',auth:Number(process.env.FIREBASE_AUTH_EMULATOR_HOST?.split(':').at(-1)||9099),
+    firestore:Number(process.env.FIRESTORE_EMULATOR_HOST?.split(':').at(-1)||8080)};
   const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.ogg':'audio/ogg','.mp3':'audio/mpeg'};
   const server=http.createServer(async(req,res)=>{try{let path=resolve(assetRoot,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));if(path!==assetRoot&&!path.startsWith(assetRoot+sep))throw Error();if((await stat(path)).isDirectory())path=resolve(path,'index.html');res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream'});res.end(await readFile(path));}catch{res.writeHead(404);res.end();}});
   await new Promise(done=>server.listen(0,'127.0.0.1',done));const url=`http://127.0.0.1:${server.address().port}/`;
@@ -31,7 +33,7 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     const context=await browser.createBrowserContext(),page=await context.newPage();await page.setViewport({width:1440,height:1100});page.on('pageerror',error=>errors.push(error.message));
     const instance={name,context,page,characters};instances.push(instance);page.on('console',message=>messages.push(`${name}: ${message.type()}: ${message.text()}`));
     await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
-    await page.evaluateOnNewDocument(()=>{window.QUESTLOG_FIREBASE_CONFIG={apiKey:'fake-key',projectId:'demo-questlog',appId:'emulator',authDomain:'demo-questlog.firebaseapp.com'};window.QUESTLOG_FIREBASE_EMULATORS={host:'127.0.0.1',auth:9099,firestore:8080};});
+    await page.evaluateOnNewDocument(config=>{window.QUESTLOG_FIREBASE_CONFIG={apiKey:'fake-key',projectId:'demo-questlog',appId:'emulator',authDomain:'demo-questlog.firebaseapp.com'};window.QUESTLOG_FIREBASE_EMULATORS=config;},emulatorConfig);
     await page.goto(url,{waitUntil:'networkidle0'});
     const uid=await page.evaluate(async(name,characters)=>{const sdk=await import('./firebase-sdk/firebase.js'),{CloudStore}=await import('./cloud-store.js');const credential=await sdk.createUserWithEmailAndPassword(sdk.getAuth(),`${name}-${crypto.randomUUID()}@example.com`,'party-test-password');const store=new CloudStore({sdk,db:sdk.getFirestore()},credential.user.uid);for(const c of characters)await store.apply(c.id,{id:crypto.randomUUID(),create:c});return credential.user.uid;},name,characters);
     await text(page,characters[0].name);await page.goto(url+'#party');return Object.assign(instance,{uid});
@@ -364,11 +366,16 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     await press(alice.page,firstCard);await fill(alice.page,'amount','6');await click(alice.page,'encounter-damage');
     await bob.page.waitForFunction(()=>document.querySelector('.encounter-card')?.textContent.includes('Bloodied'));
     await click(alice.page,'encounter-record');
-    await alice.page.select('#modal [name="target"]',sharedBob);
+    await press(alice.page,`#modal [name="target"][value="${sharedBob}"]`);
+    await press(alice.page,`#modal [name="target"][value="${alice.uid}_${a.id}"]`);
     await fill(alice.page,'attackTotal','19');await fill(alice.page,'amount','3');await fill(alice.page,'damageType','Piercing');
+    const aliceTarget='#modal .encounter-target:has([value="'+alice.uid+'_'+a.id+'"])';
+    await press(alice.page,aliceTarget+' summary');
+    await alice.page.$eval(aliceTarget+' [data-target-component] input',el=>el.value='1');
     const beforeHit=(await accountState(bob.page)).characters.find(c=>c.id===b.id).hp;
     await submit(alice.page);
     await bob.page.waitForSelector('.encounter-inbox [data-action="encounter-review-hit"]');
+    await alice.page.waitForFunction(()=>document.querySelector('.encounter-inbox')?.textContent.includes('1 Piercing damage'));
     assert.equal(await charlie.page.$('.encounter-inbox'),null);
     assert.equal((await accountState(bob.page)).characters.find(c=>c.id===b.id).hp,beforeHit);
     await click(bob.page,'encounter-review-hit');
@@ -384,6 +391,30 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     await press(bob.page,firstCard);
     assert.equal(await bob.page.$eval('.encounter-notes p',node=>node.textContent),'Keep an eye on <the cart>.');
     await click(bob.page,'close');
+    phase='typed area damage';
+    await alice.page.evaluate(async party=>{
+      const sdk=await import('./firebase-sdk/firebase.js'),{CloudStore}=await import('./cloud-store.js');
+      const store=new CloudStore({sdk,db:sdk.getFirestore()},sdk.getAuth().currentUser.uid);
+      const {id,runId}=(await sdk.getDocFromServer(store.ref(`parties/${party}/session/encounter`))).data();
+      await store.encounters.mutate(party,id,{kind:'add',runId,quantity:1,template:{id:'venom-trap',name:'Venom trap',stats:{actions:[
+        {name:'Poisoned volley',damage:[{formula:'3',type:'Piercing'},{formula:'2',type:'Poison'}]}
+      ]}}});
+    },party);
+    const trap=await alice.page.waitForFunction(()=>[...document.querySelectorAll('.encounter-card button')]
+      .find(button=>button.querySelector('strong')?.textContent==='Venom trap')?.dataset.id);
+    await press(alice.page,`.encounter-card [data-action="encounter-creature"][data-id="${await trap.jsonValue()}"]`);
+    await click(alice.page,'encounter-attack');
+    await press(alice.page,`#modal [name="target"][value="${sharedBob}"]`);
+    await press(alice.page,`#modal [name="target"][value="${alice.uid}_${a.id}"]`);
+    await click(alice.page,'encounter-roll-damage');
+    assert.match(await alice.page.$eval('[data-damage-roll]',el=>el.textContent),/Piercing.*3.*Poison.*2.*Total 5/);
+    const bobTarget=`#modal .encounter-target:has([value="${sharedBob}"])`;
+    await press(alice.page,bobTarget+' summary');
+    await alice.page.$eval(bobTarget+' [data-target-component="1"] input',el=>el.value='0');
+    await submit(alice.page);
+    await alice.page.waitForFunction(()=>document.querySelector('.encounter-inbox')?.textContent.includes('3 Piercing + 2 Poison'));
+    await bob.page.waitForFunction(()=>document.querySelector('.encounter-inbox')?.textContent.includes('3 Piercing damage'));
+    assert.equal(await charlie.page.$('.encounter-inbox'),null);
     const network=(page,online)=>page.evaluate(async online=>{
       const sdk=await import('./firebase-sdk/firebase.js');
       await sdk[online?'enableNetwork':'disableNetwork'](sdk.getFirestore());

@@ -126,6 +126,9 @@ export function damageFormula(c,a,{twoHanded=false,omitAbility=false,keepAbility
   }
   return expression;
 }
+export function attackDamageParts(attack,baseFormula=attack.damage) {
+  return [{formula:baseFormula,type:attack.type},...(attack.extraDamage||[])];
+}
 export function rollAttackDamage(expression,critical=false,roller=randomDie) {
   const result=rollDice(expression,'normal',roller);
   if(critical&&result.rolls.length){
@@ -136,6 +139,16 @@ export function rollAttackDamage(expression,critical=false,roller=randomDie) {
   }
   result.total=Math.max(0,result.total);result.natural=null;
   return result;
+}
+export function rollDamageParts(parts,critical=false,roller=randomDie) {
+  const results=parts.map(part=>rollAttackDamage(part.formula,critical&&part.critical!==false,roller));
+  if(results.length===1)return results[0];
+  return {
+    expression:results.map(r=>r.expression).join(' + '), mode:'normal', natural:null,
+    rolls:results.flatMap(r=>r.rolls), total:results.reduce((sum,r)=>sum+r.total,0),
+    bonus:results.reduce((sum,r)=>sum+r.bonus,0),
+    components:results.map(({expression,rolls,total,bonus},i)=>({expression,count:rolls.length,total,bonus,type:parts[i].type}))
+  };
 }
 export function rerollAttackDie(result,index,roller=randomDie) {
   if(!Number.isInteger(index)||index<0||index>=result.rolls.length)throw new Error('Choose one attack die to reroll.');

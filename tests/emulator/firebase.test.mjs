@@ -8,6 +8,7 @@ import {getAuth,connectAuthEmulator,createUserWithEmailAndPassword,signInWithEma
 import {CloudStore} from '../../cloud-store.js';
 import {CharacterSync} from '../../cloud-sync.js';
 import {demoCharacter,uid,changeHP,shortRest,rollDice} from '../../model.js';
+import {rollDamageParts} from '../../attack-rules.js';
 import {makeOperation,queueKey,copy,splitCharacter} from '../../cloud-model.js';
 import {newShop,walletTotal} from '../../shop-model.js';
 import {syncSpellSlots} from '../../spell-slots.js';
@@ -141,6 +142,31 @@ test('managed combat serializes competing changes and keeps attack notifications
   await assertFails(sdk.updateDoc(a.ref(`users/bob/characters/${d.id}/state/live`),{hp:1}));
   await b.encounters.acknowledge(party,hit);
   assert.equal((await sdk.getDocFromServer(b.ref(inbox))).data().acknowledged,true);
+
+  const extra=[];
+  for (let i=0;i<6;i++){
+    const character=await create(b);
+    await b.share(party,character);
+    extra.push(`bob_${character.id}`);
+  }
+  const operation=uid();
+  const damage=rollDamageParts([{formula:'1d6',type:'Piercing'},{formula:'1d4',type:'Poison'}],false,()=>3);
+  const targets=[...characters,...extra].map((id,i)=>({id,damage:[
+    {type:'Piercing',amount:i===0?0:3},{type:'Poison',amount:i===0?0:i===1?1:3}
+  ]}));
+  const area={id,runId,creature:row.id,action:'Poisoned volley',operation,damage,targets};
+  const beforeArea=(await b.readCharacter(d.id)).character.hp;
+  await assertFails(b.encounters.publishAttack(party,area));
+  await Promise.all([a.encounters.publishAttack(party,area),a.encounters.publishAttack(party,area)]);
+  const hits=await sdk.getDocsFromServer(sdk.collection(b.db,`${root}/encounterInbox/bob/hits`));
+  assert.equal(hits.size,8,'one notice per damaged character, plus the earlier acknowledged notice');
+  const adjusted=hits.docs.find(doc=>doc.id===`${operation}-target-${target.id}`).data();
+  assert.deepEqual([adjusted.amount,adjusted.damageType,adjusted.damageBreakdown],[4,'mixed','3 Piercing + 1 Poison']);
+  assert.equal((await sdk.getDocFromServer(a.ref(`${root}/encounterInbox/alice/hits/${operation}-target-${characters[0]}`))).exists(),false);
+  assert.equal((await b.readCharacter(d.id)).character.hp,beforeArea);
+  const sharedDamage=JSON.parse((await sdk.getDocFromServer(b.ref(`${root}/activities/${operation}-0`))).data().result);
+  assert.deepEqual(sharedDamage.components,damage.components);
+  assert.deepEqual(sharedDamage.rolls,[3,3]);
 });
 
 test('party transfers escrow coins, require the recipient, and credit an acceptance only once',async()=>{

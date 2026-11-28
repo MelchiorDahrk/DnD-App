@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rollDice} from '../model.js';
-import {rollAttackDamage} from '../attack-rules.js';
-import {diceAnimationPlan,facesMatch,createDiceColorPreferences,DICE_COLORS_KEY,DEFAULT_DICE_COLORS} from '../dice-roller.js';
+import {rollAttackDamage,rollDamageParts} from '../attack-rules.js';
+import {diceAnimationPlan,rollBreakdown,facesMatch,createDiceColorPreferences,DICE_COLORS_KEY,DEFAULT_DICE_COLORS} from '../dice-roller.js';
 
 test('dice colors persist independently, merge one color at a time, and reset to the original palette',()=>{
   const data=new Map([['questlog.v2','character data']]);
@@ -57,6 +57,20 @@ test('fixed, unusual and large rolls keep their full result without a misleading
     assert.deepEqual(r,before);
   }
   assert.equal(diceAnimationPlan(rollDice('10d100','normal',()=>100)).dice.length,10);
+});
+test('typed damage retains each component, its die faces, and its critical setting',()=>{
+  const faces=[4,8,5];
+  const result=rollDamageParts([
+    {formula:'1d8+3',type:'Piercing'},
+    {formula:'1d6',type:'Poison',critical:false},
+    {formula:'2',type:'Fire'}
+  ],true,()=>faces.shift());
+  assert.equal(result.total,22);
+  assert.deepEqual(result.components.map(({type,count,total})=>[type,count,total]),[
+    ['Piercing',2,15],['Poison',1,5],['Fire',0,2]
+  ]);
+  assert.deepEqual(diceAnimationPlan(result).dice,[{dice:'d8',rolled:4},{dice:'d8',rolled:8},{dice:'d6',rolled:5}]);
+  assert.match(rollBreakdown(result),/Piercing \(2d8\+3\) · 4 \+ 8 \+ 3 = 15 · Poison \(1d6\) · 5 = 5 · Fire \(2\) · Fixed result: 2 · Total 22/);
 });
 test('visible face validation accepts D&D zero faces and rejects actual mismatches',()=>{
   assert.ok(facesMatch([{type:'d10',value:10,visible:0},{type:'d100',value:100,visible:0},{type:'d100',value:0,visible:0},{type:'d20',value:20,visible:20}]));

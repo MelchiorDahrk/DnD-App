@@ -305,12 +305,14 @@ service cloud.firestore {
       match /encounterInbox/{uid}/hits/{hit} {
         allow read: if own(uid) && member(party);
         allow create: if dungeonMaster(party) && exists(memberPath(party,uid))
-          && request.resource.data.keys().hasOnly(['actorId','createdAt','characterId','source','amount','damageType','acknowledged'])
+          && request.resource.data.keys().hasOnly(['actorId','createdAt','characterId','source','amount','damageType','damageBreakdown','acknowledged'])
           && request.resource.data.actorId==request.auth.uid && request.resource.data.createdAt==request.time
           && request.resource.data.characterId.matches('[a-zA-Z0-9_-]{1,100}')
           && get(sharedPath(party,uid+'_'+request.resource.data.characterId)).data.ownerId==uid
           && text(request.resource.data.source,120) && integer(request.resource.data.amount,1,9999)
-          && text(request.resource.data.damageType,60) && request.resource.data.acknowledged==false;
+          && text(request.resource.data.damageType,60)
+          && (!('damageBreakdown' in request.resource.data) || text(request.resource.data.damageBreakdown,1000))
+          && request.resource.data.acknowledged==false;
         allow update: if own(uid) && member(party)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acknowledged'])
           && request.resource.data.acknowledged==true;
@@ -324,7 +326,7 @@ service cloud.firestore {
             || (request.resource.data.kind=='encounter' && dungeonMaster(party)))
           && text(request.resource.data.characterId,100) && text(request.resource.data.name,120)
           && (!('text' in request.resource.data) || text(request.resource.data.text,1000))
-          && (!('result' in request.resource.data) || text(request.resource.data.result,4000));
+          && (!('result' in request.resource.data) || text(request.resource.data.result,10000));
       }
       match /rests/{rest} {
         allow read: if member(party);

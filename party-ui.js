@@ -3,7 +3,7 @@ import {portraitMarkup} from './portrait.js';
 import {icon,conditionIcon} from './icons.js';
 import {armorCheckMode} from './armor-class.js';
 import {partyRows,skillLeaders,partyTime,designatedDM,effectiveDM} from './party-model.js';
-import {presentPartyDice} from './dice-roller.js';
+import {presentPartyDice,rollBreakdown} from './dice-roller.js';
 import {diceControlsMarkup,mountDiceControls,readDiceSelection} from './dice-controls.js';
 import {sound,playRollSound,playRollFeedback} from './sound.js';
 import {partyStatusSoundEvent} from './sound-events.js';
@@ -71,7 +71,7 @@ export function createPartyPlay(ui) {
   }
   function feedMarkup(){
     const events=party().activities;
-    return `<div class="party-feed-heading"><h2>${icon('journal')}At the table</h2><span class="party-live-dot">LIVE ACTIVITY</span></div><ol class="party-feed" aria-label="Party activity">${events.map(e=>{let text=e.text;if(e.kind==='roll'){try{const r=JSON.parse(e.result);text=`rolled ${r.total} · ${r.label} (${r.expression})`;}catch{text='rolled dice';}}return `<li><span class="party-event-icon">${icon(e.kind==='roll'?'dice':e.kind==='healing'?'heart':e.kind==='inspiration'?'star':e.kind==='damage'?'sword':'spark')}</span><div><strong>${esc(e.name)}</strong> ${esc(text)}<time>${new Date(partyTime(e)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</time></div></li>`;}).join('')||'<li class="party-feed-empty">The table is quiet. Rolls, damage, healing, and conditions appear here live.</li>'}</ol>`;
+    return `<div class="party-feed-heading"><h2>${icon('journal')}At the table</h2><span class="party-live-dot">LIVE ACTIVITY</span></div><ol class="party-feed" aria-label="Party activity">${events.map(e=>{let content=`<strong>${esc(e.name)}</strong> ${esc(e.text)}`;if(e.kind==='roll'){try{const r=JSON.parse(e.result);content=`<details class="party-roll-details"><summary><strong>${esc(e.name)}</strong> rolled ${esc(r.total)} · ${esc(r.label)} (${esc(r.expression)})</summary><p>${esc(rollBreakdown(r))}</p></details>`;}catch{content=`<strong>${esc(e.name)}</strong> rolled dice`;}}return `<li><span class="party-event-icon">${icon(e.kind==='roll'?'dice':e.kind==='healing'?'heart':e.kind==='inspiration'?'star':e.kind==='damage'?'sword':'spark')}</span><div>${content}<time>${new Date(partyTime(e)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</time></div></li>`;}).join('')||'<li class="party-feed-empty">The table is quiet. Rolls, damage, healing, and conditions appear here live.</li>'}</ol>`;
   }
   function skillMarkup(){
     const leaders=skillLeaders(party().characters,skill),best=leaders[0]?.bonus;
@@ -93,7 +93,7 @@ export function createPartyPlay(ui) {
         <div data-custom-roll-label hidden>${field('Custom roll label','party-custom-label','','text','required disabled maxlength="120" pattern=".*\\S.*"')}</div>
       </div></div><div id="party-roll" class="party-roll-host" data-party-id="${esc(p.id)}">${latestRoll?staticRoll(latestRoll):'<div class="party-tray-empty">'+icon('dice')+'<strong>A place for every adventure.</strong><span>Roll together. Watch the story unfold.</span></div>'}</div><div id="party-requests">${requestsMarkup()}</div><div id="party-activity">${feedMarkup()}</div></section>`;
   }
-  function staticRoll(event){try{const r=JSON.parse(event.result);return `<div class="party-last-roll"><span>${esc(event.name)} · ${esc(r.label)}</span><strong>${esc(r.total)}</strong><small>${esc(r.expression)} · ${r.rolls.map(v=>esc(v)).join(' + ')}${r.bonus?' '+safeSigned(r.bonus):''}</small></div>`;}catch{return '';}}
+  function staticRoll(event){try{const r=JSON.parse(event.result);return `<div class="party-last-roll"><span>${esc(event.name)} · ${esc(r.label)}</span><strong>${esc(r.total)}</strong><small>${esc(r.expression)} · ${esc(rollBreakdown(r))}</small></div>`;}catch{return '';}}
   function react(characterId,event){
     reactions.set(characterId,{id:event.id,kind:event.kind,until:Date.now()+2400});
     setTimeout(()=>{
@@ -211,7 +211,7 @@ export function createPartyPlay(ui) {
     const shared=characterId?party()?.characters.find(c=>c.id===characterId):own().find(s=>s.characterId===active()?.id);
     if(!shared){if(inline)throw new Error('Select a character shared with this party first.');return;}
     if(shared.ownerId!==user()?.uid)throw new Error('You can only roll for your own characters.');
-    const r={expression:result.expression,rolls:result.rolls,...(result.dieSides?{dieSides:result.dieSides}:{}),total:result.total,bonus:result.bonus||0,mode:result.mode||'normal',natural:result.natural??null,label,criticalFeedback:result.criticalFeedback,combatSounds:result.combatSounds};
+    const r={expression:result.expression,rolls:result.rolls,dieSides:result.dieSides,components:result.components,total:result.total,bonus:result.bonus||0,mode:result.mode||'normal',natural:result.natural??null,label,criticalFeedback:result.criticalFeedback,combatSounds:result.combatSounds};
     if(result.quick)r.quick=true;
     const id=uid(),event={id,kind:'roll',actorId:user().uid,characterId:shared.characterId,name:shared.sheet.name,result:JSON.stringify(r)};
     if(inline){latestRoll=event;const host=document.getElementById('party-roll');if(host){host.dataset.rollId=id;host.innerHTML=staticRoll(event);}}

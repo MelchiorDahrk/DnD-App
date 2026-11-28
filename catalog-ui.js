@@ -1,7 +1,7 @@
 import {LEVEL_SUBCLASSES} from './level-up.js';
 import {EQUIPMENT,MAGIC_ITEMS,MAGIC_ITEM_VERSIONS,WEAPONS,CLASS_OPTIONS,SPECIES,BACKGROUNDS,EQUIPMENT_GROUPS,findEquipment,equipmentFields,attackFromWeapon,attackFromEquipment} from './catalog.js';
 import {variantForRoll} from './magic-item-variants.js';
-import {randomDie} from './model.js';
+import {rollDice} from './model.js';
 import {equipmentName} from './inventory-rules.js';
 import {FEATURE_CATALOG,FEATURE_GROUPS,FEAT_GROUPS,isFeat,filterFeatures,featureFields,featureLevel,featureRequirements} from './feature-catalog.js';
 import {itemIconMarkup} from './item-icons.js';
@@ -34,14 +34,15 @@ function versionPicker(parentId,selected='',required=false) {
 
 export function rollCatalogVariant(button) {
   const panel=button.closest('[data-item-versions]'),family=MAGIC_ITEM_VERSIONS.get(panel.dataset.itemVersions);
-  const total=randomDie(family.sides),choice=variantForRoll(family,total);
+  const result=rollDice(`1d${family.sides}`),choice=variantForRoll(family,result.total);
   if(!choice)return;
   const select=panel.querySelector('[data-item-version]');
   if(select.value!==choice.entry.id){
     select.value=choice.entry.id;
     select.dispatchEvent(new Event('change',{bubbles:true}));
   }
-  panel.querySelector('[data-item-version-result]').textContent=`d${family.sides} rolled ${total} · ${choice.label}`;
+  panel.querySelector('[data-item-version-result]').textContent=`d${family.sides} rolled ${result.total} · ${choice.label}`;
+  return {result,label:choice.entry.name+' · item version'};
 }
 
 function featureOptions(entries,selected='') {

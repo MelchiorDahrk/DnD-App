@@ -53,9 +53,42 @@ function reveal(session) {
   }
 }
 
+const expressionSides=expression=>Number(String(expression).match(/^\d*d(\d+)/i)?.[1]);
+const modifier=bonus=>bonus?bonus<0?' − '+Math.abs(bonus):' + '+bonus:'';
+
+export function rollBreakdown(result) {
+  if(result.components?.length){
+    let offset=0;
+    const parts=result.components.map(({type,expression,count,total,bonus})=>{
+      const rolls=result.rolls.slice(offset,offset+count);
+      offset+=count;
+      return `${type||'Untyped'} (${expression}) · ${rollBreakdown({rolls,total,bonus,mode:'normal'})}`;
+    });
+    return `${parts.join(' · ')} · Total ${result.total}`;
+  }
+  if(!result.rolls.length)return `Fixed result: ${result.total}`;
+  const dice=result.rolls.map((value,i)=>{
+    const face=result.dieSides?.[i]?`d${result.dieSides[i]}: ${value}`:String(value);
+    return i===result.dropped?`${face} (dropped)`:face;
+  });
+  const usesMode=result.mode==='advantage'||result.mode==='disadvantage';
+  return `${dice.join(usesMode?' & ':' + ')}${usesMode?` → kept ${result.natural}`:''}${modifier(result.bonus)} = ${result.total}`;
+}
+
 export function diceAnimationPlan(result) {
-  const sides=Number(String(result.expression).match(/^\d*d(\d+)/i)?.[1]);
+  const sides=expressionSides(result.expression);
   if(!result.rolls?.length)return {dice:[],note:''};
+  if(result.components?.length){
+    if(result.rolls.length>MAX_PHYSICAL_DICE)return {dice:[],note:'Large roll · see all individual results below.'};
+    if(!Array.isArray(result.components)||!result.components.every(part=>Number.isInteger(part?.count)&&part.count>=0&&part.count<=result.rolls.length))
+      return {dice:[],note:'See individual results below.'};
+    const dieSides=result.components.flatMap(part=>Array(part.count).fill(expressionSides(part.expression)));
+    if(dieSides.length!==result.rolls.length||!dieSides.every(die=>SUPPORTED.has(die)))
+      return {dice:[],note:'See individual results below.'};
+    if(dieSides.reduce((total,die)=>total+(die===100?2:1),0)>MAX_PHYSICAL_DICE)
+      return {dice:[],note:'Large roll · see all individual results below.'};
+    return {dice:result.rolls.map((rolled,index)=>({dice:`d${dieSides[index]}`,rolled})),note:''};
+  }
   if(result.dieSides?.length===result.rolls.length&&result.dieSides.every(die=>SUPPORTED.has(die))){
     if(result.rolls.length>MAX_PHYSICAL_DICE)return {dice:[],note:'Large roll · see all individual results below.'};
     return {dice:result.rolls.map((rolled,index)=>({dice:`d${result.dieSides[index]}`,rolled})),note:'Mixed Hit Dice'};

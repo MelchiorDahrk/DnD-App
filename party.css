@@ -44,6 +44,8 @@
 .party-roll-host:has(.dice-stage) .party-last-roll>strong{font-size:36px}
 .party-roll-host:has(.dice-stage[data-state="loading"]) .party-last-roll,.party-roll-host:has(.dice-stage[data-state="rolling"]) .party-last-roll{visibility:hidden}
 .party-roll-host .party-last-roll>small{max-width:100%;max-height:60px;overflow:auto;overflow-wrap:anywhere}
+.party-roll-details summary{cursor:pointer;overflow-wrap:anywhere}
+.party-roll-details p{margin:4px 0;color:var(--text-secondary);overflow-wrap:anywhere}
 .session-party-name{display:grid;place-items:center;min-width:38px;max-width:38px;width:38px;height:38px;padding:6px;flex-shrink:0}
 .session-party-name>.icon{width:24px;height:24px}
 .session-mode{--session-header-height:80px}

@@ -24,6 +24,14 @@
 .dice-form{display:grid;gap:12px;justify-items:center;margin:16px 0 15px}
 .dice-roll-actions{display:flex;justify-content:center;gap:8px}
 .dice-pending #tray-die,.dice-pending #roll-detail,.dice-pending .history-row:first-child,.dice-pending .modal-body:has(>.dice-stage)>:not(.dice-stage){visibility:hidden}
+.roll-history .history-row{display:block;padding:0}
+.history-row summary{display:flex;align-items:center;gap:13px;padding:14px 20px;cursor:pointer;list-style:none}
+.history-row summary::-webkit-details-marker{display:none}
+.history-row summary:hover{background:var(--surface-raised)}
+.history-row .history-label{min-width:0;overflow-wrap:anywhere}
+.history-row summary>.icon{width:13px;height:13px;flex:none;color:var(--text-secondary)}
+.history-row[open] summary>.icon{transform:rotate(90deg)}
+.history-breakdown{padding:0 20px 14px;margin:0;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
 .dice-stage-host:has(.dice-stage)~.big-die,.modal-body:has(>.dice-stage) .roll-modal .big-die{width:auto;height:auto;margin:0 auto 20px;background:none;border:0;box-shadow:none;transform:none;color:var(--text-primary)}
 .dice-stage-host:has(.dice-stage)~.big-die>.icon,.modal-body:has(>.dice-stage) .roll-modal .big-die>.icon{display:none}
 .dice-stage-host:has(.dice-stage)~.big-die strong,.modal-body:has(>.dice-stage) .roll-modal .big-die strong{position:static;font-size:46px;transform:none}
