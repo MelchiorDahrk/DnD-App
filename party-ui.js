@@ -15,11 +15,16 @@ const rollLabels=['Party roll','Ability check','Saving throw','Attack roll','Dam
 export function createPartyPlay(ui) {
   const {esc,btn,field,actions,setModal,modal,toast,getState,navigate}=ui;
   const shop=createShopUI(ui);
-  let connectedAt=Date.now(),partyId='',seen=new Set(),reactions=new Map(),latestRoll=null,skill='Perception',notification='',prompting='',initiativePrompts=new Set(),recovering=false;
+  let connectedAt=Date.now(),partyId='',seen=new Set(),reactions=new Map(),latestRoll=null,skill='Perception',notification=null,prompting='',initiativePrompts=new Set(),recovering=false;
   let sessionMarkup='',pendingRollFeedback='';
   const party=()=>ui.party(),store=()=>ui.store(),user=()=>ui.user();
   const active=()=>getState().characters.find(c=>c.id===getState().activeId);
   const own=()=>party()?.characters.filter(c=>c.ownerId===user()?.uid)||[];
+  function activePartyCharacter(p){
+    const ownerId=user()?.uid,characterId=active()?.id;
+    if(!ownerId||!characterId||!p?.members.some(m=>m.uid===ownerId))return null;
+    return p.characters.find(c=>c.ownerId===ownerId&&c.characterId===characterId);
+  }
   const isDM=()=>!!party()&&effectiveDM(party())===user()?.uid;
   const encounters=createEncounterUI({...ui,party,store,user,isDM});
   const run=async fn=>{try{await fn();}catch(error){toast(error.message,true);}};
@@ -122,27 +127,40 @@ export function createPartyPlay(ui) {
     if(cue)sound.play(cue,{variant:name.length});
   }
   function update(data){
-    if(partyId!==data.id){partyId=data.id;connectedAt=Date.now();seen=new Set();reactions=new Map();latestRoll=null;pendingRollFeedback='';prompting='';initiativePrompts.clear();notification='';}
+    if(partyId!==data.id){partyId=data.id;connectedAt=Date.now();seen=new Set();reactions=new Map();latestRoll=null;pendingRollFeedback='';prompting='';initiativePrompts.clear();notification=null;}
     encounters.update(data);
     if(!data.combat.active)initiativePrompts.clear();
+    if(!recovering&&data.transfers.some(o=>o.senderId===user()?.uid&&o.status==='declined')){
+      recovering=true;store().recoverEscrow().catch(error=>toast(error.message,true)).finally(()=>{recovering=false;ui.refreshCharacter();});
+    }
+    if(!data.membersReady||!data.charactersReady)return;
+    const character=activePartyCharacter(data),atTable=ui.route()==='party';
+    const notify=text=>{notification={characterId:character.characterId,text};};
     for(const event of [...data.activities].reverse()){
       if(seen.has(event.id))continue;seen.add(event.id);
       if(event.kind==='roll')latestRoll=event;
       if(partyTime(event)<connectedAt-2000)continue;
       const characterId=event.actorId+'_'+event.characterId;
       if(['damage','healing','inspiration'].includes(event.kind))react(characterId,event);
-      if(event.actorId!==user()?.uid)playActivity(event,data,characterId);
-      if(ui.route()!=='party'&&event.actorId!==user()?.uid)notification=`${event.name} ${event.kind==='roll'?'is rolling dice':event.text||'has an update'}`;
+      if(event.actorId===user()?.uid)continue;
+      if(character||atTable)playActivity(event,data,characterId);
+      if(character&&!atTable)notify(`${event.name} ${event.kind==='roll'?'is rolling dice':event.text||'has an update'}`);
     }
-    for(const offer of data.transfers){const key='transfer:'+offer.id;if(seen.has(key))continue;seen.add(key);if(offer.status==='pending'&&offer.recipientId===user()?.uid&&partyTime(offer)>=connectedAt-2000)notification=`${offer.fromName} offers you ${transferText(offer)}`;}
+    for(const offer of data.transfers){
+      const key='transfer:'+offer.id;
+      if(seen.has(key))continue;
+      seen.add(key);
+      if(character&&offer.recipientId===character.ownerId&&offer.toCharacter===character.characterId&&offer.status==='pending'&&partyTime(offer)>=connectedAt-2000){
+        notify(`${offer.fromName} offers you ${transferText(offer)}`);
+      }
+    }
     for(const hit of [...(data.encounterHits||[])].reverse()){
       const key='encounter-hit:'+hit.id;
       if(seen.has(key))continue;
       seen.add(key);
-      if(!hit.acknowledged&&partyTime(hit)>=connectedAt-2000)notification=`${hit.amount} ${hit.damageType} damage for ${data.characters.find(c=>c.ownerId===user()?.uid&&c.characterId===hit.characterId)?.sheet.name||'your character'}`;
-    }
-    if(!recovering&&data.transfers.some(o=>o.senderId===user()?.uid&&o.status==='declined')){
-      recovering=true;store().recoverEscrow().catch(error=>toast(error.message,true)).finally(()=>{recovering=false;ui.refreshCharacter();});
+      if(character&&hit.characterId===character.characterId&&!hit.acknowledged&&partyTime(hit)>=connectedAt-2000){
+        notify(`${hit.amount} ${hit.damageType} damage for ${character.sheet.name}`);
+      }
     }
   }
   function sessionMember(c,combat){
@@ -154,7 +172,7 @@ export function createPartyPlay(ui) {
   }
   function mount(){
     shop.mount();
-    const p=party(),session=!!p&&checked('sessionMode');document.body.classList.toggle('session-mode',session);
+    const p=party(),character=activePartyCharacter(p),session=!!p&&checked('sessionMode');document.body.classList.toggle('session-mode',session);
     let header=document.getElementById('party-session-header');
     if(!header){header=document.createElement('header');header.id='party-session-header';header.className='party-session-header';document.querySelector('.app-shell').prepend(header);}
     header.hidden=!session;
@@ -169,9 +187,9 @@ export function createPartyPlay(ui) {
     }
     let notice=document.getElementById('party-notification');
     if(!notice){notice=document.createElement('div');notice.id='party-notification';notice.className='party-notification';notice.setAttribute('role','status');document.body.append(notice);}
-    notice.hidden=!p||!notification||ui.route()==='party'||!checked('partyNotifications',true);
-    notice.innerHTML=notification?btn('navigate',icon('people')+`<span><strong>${esc(p?.name)}</strong>${esc(notification)}</span>`,'party-notification-link','data-route="party"')+btn('party-notification-dismiss',icon('close'),'icon-btn','aria-label="Dismiss party notification"'):'';
-    if(ui.route()==='party')notification='';
+    if(!character||notification?.characterId!==character.characterId||ui.route()==='party')notification=null;
+    notice.hidden=!notification||!checked('partyNotifications',true);
+    notice.innerHTML=notification?btn('navigate',icon('people')+`<span><strong>${esc(p.name)}</strong>${esc(notification.text)}</span>`,'party-notification-link','data-route="party"')+btn('party-notification-dismiss',icon('close'),'icon-btn','aria-label="Dismiss party notification"'):'';
     const host=document.getElementById('party-roll');
     const controls=document.querySelector('.party-roll-controls');
     if(controls)mountDiceControls(controls);
@@ -186,7 +204,7 @@ export function createPartyPlay(ui) {
         }catch{/* Ignore unreadable rolls. */}
       }
     }
-    if(!modal.open&&p){
+    if(!modal.open&&character){
       const pending=p.combat.active&&!p.errors?.combat&&own().find(c=>!Object.hasOwn(p.combat.scores||{},c.id)&&!initiativePrompts.has(`${p.combat.encounterId||'legacy'}:${c.id}`));
       if(pending){initiativeDialog(pending);return;}
       const rest=p.rests.find(r=>r.repliesReady&&r.actorId!==user()?.uid&&!r.replies.some(v=>v.actorId===user()?.uid)&&Date.now()-partyTime(r)<86400000&&prompting!==r.id);if(rest){prompting=rest.id;restDialog(rest);}
@@ -246,7 +264,7 @@ export function createPartyPlay(ui) {
     if(!action.startsWith('party-'))return false;
     const p=party(),id=el.dataset.id;
     if(action==='party-session-toggle'||action==='party-notifications-toggle'){const key=action==='party-session-toggle'?'sessionMode':'partyNotifications';getState().settings[key]=!checked(key,key==='partyNotifications');ui.commit();return true;}
-    if(action==='party-notification-dismiss'){notification='';mount();return true;}
+    if(action==='party-notification-dismiss'){notification=null;mount();return true;}
     if(!p){toast('Join a party first.',true);return true;}
     if(['party-start-combat','party-end-combat','party-next-turn','party-rest','party-rest-short','party-rest-long'].includes(action)&&!isDM()){
       toast('Only the Dungeon Master can use that control.',true);return true;
@@ -296,5 +314,5 @@ export function createPartyPlay(ui) {
     }
   });
   const initiativeModifier=()=>party()?.combat.modifiers?.[own().find(c=>c.characterId===active()?.id)?.id]||0;
-  return {markup,settingsMarkup,connectionMarkup,handle,update,mount,broadcastRoll,initiativeModifier,reset:()=>{encounters.reset();partyId='';latestRoll=null;notification='';reactions.clear();mount();}};
+  return {markup,settingsMarkup,connectionMarkup,handle,update,mount,broadcastRoll,initiativeModifier,reset:()=>{encounters.reset();partyId='';latestRoll=null;notification=null;reactions.clear();mount();}};
 }

@@ -4,6 +4,9 @@ import {mod,walkingSpeed} from './model.js';
 import {hasArmorTraining} from './training-rules.js';
 import {characterClass,characterClassLevel} from './character-classes.js';
 import {SUBCLASS_ALIASES} from './progression-options.js';
+import {JEWEL_ID,jewelState} from './jewel-of-three-prayers.js';
+
+export const hasExaltedJewel=character=>character.items.some(item=>equipped(item)&&item.attuned&&jewelState(item)?.key==='exalted');
 
 export function armorTrainingEffects(character) {
   const worn=character.items.filter(equipped).map(item=>({item,...itemDefense(item)})).filter(p=>p.armor&&p.armor.family!=='Shield');
@@ -37,6 +40,7 @@ const trainedWithArmor=(character,profile)=>hasArmorTraining(character,profile.a
 // Free-form descriptions aren't interpreted as executable rules.
 export function itemDefense(item) {
   const entry=itemEntry(item),name=entry?.name||item.name||'';
+  const jewel=jewelState(item);
   const namedArmor=ARMOR.find(armor=>armorName(armor.name)===armorName(name));
   const defaultBase=/(?:Default base |^Base )(.+?)(?:;| weight$)/i.exec(entry?.weightStatus||'')?.[1];
   const typeBase=/^Armor \(([^)]+)\)/i.exec(entry?.typeDetails||'')?.[1];
@@ -55,10 +59,10 @@ export function itemDefense(item) {
   const held=item.category==='Weapon'||['Staff','Rod','Wand'].includes(entry?.itemType)||item.wielding&&item.wielding!=='Automatic';
   const hands=!held?0:item.wielding==='Dual wield (2 from stack)'?Math.min(2,item.qty):item.wielding==='Two hands'?2:item.wielding==='One hand'?1:/Two-Handed/.test(weapon?.properties||'')?2:1;
   return {
-    armor,entry,hands,
-    bonus:item.acBonus??(fixedBonus??(armor?Number(potency||0):0)),
-    requiresAttunement:item.requiresAttunement??(/^Requires Attunement/i.test(entry?.attunement||'')||/Attunement: Requires Attunement/i.test(item.description||'')),
-    condition:item.acCondition||(/bracers of defense/i.test(name)?'Without armor or shield':'Always')
+    armor,entry,hands,jewel,
+    bonus:jewel?(hands?0:jewel.acBonus):item.acBonus??(fixedBonus??(armor?Number(potency||0):0)),
+    requiresAttunement:!!jewel||(item.requiresAttunement??(/^Requires Attunement/i.test(entry?.attunement||'')||/Attunement: Requires Attunement/i.test(item.description||''))),
+    condition:jewel?'Always':item.acCondition||(/bracers of defense/i.test(name)?'Without armor or shield':'Always')
   };
 }
 
@@ -119,13 +123,16 @@ export function armorClassDetails(character) {
   parts.push(`${label}: ${base}`);
   let total=base;
   if(shield) {const value=shield.armor.ac+bonus(shield);total+=value;parts.push(`${shield.item.name}: +${value}`);}
-  const applied=new Set();
+  const applied=new Map();
   for(const profile of active) {
     if(profile.armor||!bonus(profile)||profile.condition==='Without armor or shield'&&(armor||usingShield))continue;
     // Multiple copies of the same magic item do not stack, even in one stack.
-    const key=profile.entry?.variantOf||profile.entry?.id||equipmentName(profile.item.name);
-    if(applied.has(key))continue;
-    applied.add(key);total+=bonus(profile);parts.push(`${profile.item.name}: ${bonus(profile)>=0?'+':''}${bonus(profile)}`);
+    const key=profile.jewel?JEWEL_ID:profile.entry?.variantOf||profile.entry?.id||equipmentName(profile.item.name);
+    if(!applied.has(key)||profile.jewel&&bonus(profile)>bonus(applied.get(key)))applied.set(key,profile);
+  }
+  for(const profile of applied.values()){
+    total+=bonus(profile);
+    parts.push(`${profile.item.name}: ${bonus(profile)>=0?'+':''}${bonus(profile)}`);
   }
   if(armor&&character.features.some(feature=>/^(?:fighting style:\s*)?defen[cs]e(?:\s*\(.*\))?$/i.test(feature.name))) {total++;parts.push('Defense fighting style: +1');}
   if(character.acBonus) {total+=character.acBonus;parts.push(`AC adjustment: ${character.acBonus>=0?'+':''}${character.acBonus}`);}

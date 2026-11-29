@@ -1,8 +1,9 @@
 import {LEVEL_SUBCLASSES} from './level-up.js';
-import {EQUIPMENT,MAGIC_ITEMS,MAGIC_ITEM_VERSIONS,WEAPONS,CLASS_OPTIONS,SPECIES,BACKGROUNDS,EQUIPMENT_GROUPS,findEquipment,equipmentFields,attackFromWeapon,attackFromEquipment} from './catalog.js';
+import {EQUIPMENT,MAGIC_ITEMS,MAGIC_ITEM_VERSIONS,WEAPONS,CLASS_OPTIONS,SPECIES,BACKGROUNDS,EQUIPMENT_GROUPS,findEquipment,equipmentDescription,equipmentFields,attackFromWeapon,attackFromEquipment} from './catalog.js';
 import {variantForRoll} from './magic-item-variants.js';
 import {rollDice} from './model.js';
 import {equipmentName} from './inventory-rules.js';
+import {JEWEL_ID,jewelState} from './jewel-of-three-prayers.js';
 import {FEATURE_CATALOG,FEATURE_GROUPS,FEAT_GROUPS,isFeat,filterFeatures,featureFields,featureLevel,featureRequirements} from './feature-catalog.js';
 import {itemIconMarkup} from './item-icons.js';
 import {contentEnabled,visibleContent,enabledFeatSources} from './content-sources.js';
@@ -107,8 +108,9 @@ function pickerOptions(entries,selected,kind,allowCustom=true) {
 }
 export function catalogPicker(kind,character={},settings={},item={}) {
   if(kind==='feat')return featurePicker(character,settings);
+  const jewel=kind==='item'&&jewelState(item);
   const saved=kind==='item'&&item.name
-    ?findEquipment(item.catalogId)||MAGIC_ITEMS.find(entry=>equipmentName(entry.name)===equipmentName(item.name))
+    ?(jewel?findEquipment(`${JEWEL_ID}-${jewel.key}`):findEquipment(item.catalogId)||MAGIC_ITEMS.find(entry=>equipmentName(entry.name)===equipmentName(item.name)))
     :null;
   const parentId=saved?.parentId||saved?.id;
   const family=MAGIC_ITEM_VERSIONS.has(parentId)?findEquipment(parentId):null;
@@ -135,7 +137,25 @@ export function handleCatalogFilter(root,target,character={},settings={}) {
 
 function fillItemPreset(root,entry,character) {
   const attack=entry.category==='Weapon'?attackFromEquipment(entry,character):{};
-  fillFields(root,{...attack,...equipmentFields(entry),actionType:entry.actionType||''});
+  fillFields(root,{...attack,...equipmentFields(entry),actionType:entry.actionType||'',jewelSpent:''});
+}
+
+function changeJewelState(root,entry,state,previous,previousState) {
+  const input=name=>root.querySelector(`[name="${name}"]`);
+  const previousEntry=findEquipment(previous.catalogId)||findEquipment(previousState.key==='dormant'&&equipmentName(previous.name)==='jewel of three prayers'
+    ?JEWEL_ID:`${JEWEL_ID}-${previousState.key}`);
+  const fields=equipmentFields(entry),description=input('description').value;
+  const previousDescription=equipmentDescription(previousEntry);
+  const usesLeft=Number(input('usesLeft').value),storedSpent=Number(input('jewelSpent').value);
+  const jewelSpent=usesLeft===Math.max(0,previousState.maxCharges-storedSpent)?storedSpent:Math.max(0,previousState.maxCharges-usesLeft);
+  const selectedIcon=root.querySelector('[name="iconKey"]:checked')?.value;
+  fillFields(root,{
+    catalogId:fields.catalogId,
+    name:!previous.catalogId||equipmentName(previous.name)===equipmentName(previousEntry.name)?fields.name:previous.name,
+    description:!description||description.startsWith(previousDescription)?fields.description+description.slice(previousDescription.length):description,
+    iconKey:!selectedIcon||selectedIcon===previousEntry.iconKey?entry.iconKey:selectedIcon,
+    maxUses:state.maxCharges,usesLeft:Math.max(0,state.maxCharges-jewelSpent),jewelSpent
+  });
 }
 
 export function handleCatalogVariant(root,target,character) {
@@ -147,7 +167,12 @@ export function handleCatalogVariant(root,target,character) {
   panel.querySelector('[data-item-version-result]').textContent='';
   if(character&&entry){
     target.options[0].disabled=true;
-    fillItemPreset(root,entry,character);
+    const previous={catalogId:root.querySelector('[name="catalogId"]').value,name:root.querySelector('[name="name"]').value};
+    const state=jewelState(entry),previousState=jewelState(previous);
+    const stateChange=!!(state&&previousState);
+    panel.toggleAttribute('data-jewel-state-change',stateChange);
+    if(stateChange)changeJewelState(root,entry,state,previous,previousState);
+    else fillItemPreset(root,entry,character);
   }
   return true;
 }

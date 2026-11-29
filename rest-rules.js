@@ -4,6 +4,8 @@ import {referenceURL} from './reference-links.js';
 import {hasResourceful,inspirationPoints} from './model.js';
 import {spellSlotPlan} from './spell-slots.js';
 import {characterClasses,characterClassLevel,hitDicePools} from './character-classes.js';
+import {jewelChargesSpent} from './inventory-rules.js';
+import {jewelState} from './jewel-of-three-prayers.js';
 
 const normalize=value=>String(value||'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const same=(a,b)=>normalize(a)===normalize(b);
@@ -142,6 +144,11 @@ export function restReminders(c,kind='long') {
   add(feature.name,cooldown?'Check this feature’s multi-day or multi-rest cooldown before restoring it. '+text:rule?summary(rule):text,feature.wiki||rule?.wiki,{featureId:feature.id,key:'feature:'+feature.id});
  }
  for(const [category,entries,target] of [['spell',c.spells||[],'spells'],['item',(c.items||[]).filter(i=>i.qty>0),'inventory']])for(const entry of entries) {
+  const jewel=category==='item'&&jewelState(entry);
+  if(jewel){
+   if(isLong&&jewelChargesSpent(entry,jewel)>0)add(entry.name,'At dawn in your campaign, open the jewel in your pack and choose Recharge at dawn.',entry.wiki,{key:'item:'+entry.id,target});
+   continue;
+  }
   const rule=referenceFor(entry,category,c),text=entry.description||entry.notes||'';
   if(!rule&&!restText(text))continue;
   if(category==='spell'&&!rule&&recorded.some(f=>normalize(f.name).includes(normalize(entry.name))&&f.maxUses>0&&f.reset!=='manual'))continue;

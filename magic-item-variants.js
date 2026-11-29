@@ -1,4 +1,5 @@
 import {spellScrollPrice} from './magic-item-prices.js';
+import {JEWEL_ID,JEWEL_STATES,jewelDescription} from './jewel-of-three-prayers.js';
 
 const tokenEffects={
   Anchor:'As a Magic action, touch a vessel with the token to hold it in place for up to 24 hours. Touch the vessel again with the token to end the effect early. The token then disappears.',
@@ -79,6 +80,9 @@ function tableChoices(item,heading) {
 }
 
 function variantChoices(item) {
+  if(item.id===JEWEL_ID){
+    return {choices:JEWEL_STATES.map(state=>({label:state.label,details:jewelDescription(state),iconKey:'amulet'}))};
+  }
   const key=item.id.slice(6),heading=acquisitionTables[key]||choiceTables[key];
   if(heading)return tableChoices(item,heading);
   if(key==='armor-of-vulnerability'){

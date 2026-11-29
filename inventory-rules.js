@@ -1,3 +1,5 @@
+import {JEWEL_ESCAPE_CONDITIONS,JEWEL_MAX_CHARGES,jewelState} from './jewel-of-three-prayers.js';
+
 // 2024 equipment / SRD 5.2.1 (CC BY 4.0). Quantities are catalog units.
 // https://www.dndbeyond.com/sources/dnd/br-2024/equipment
 export const equipmentName = name => String(name||'').trim().toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ');
@@ -12,6 +14,8 @@ export const PACK_CONTENTS = {
 };
 
 export function defaultItemUses(item) {
+  const jewel=jewelState(item);
+  if(jewel)return {maxUses:jewel.maxCharges,consumeOnEmpty:false};
   if(equipmentName(item.name)==='healers kit')return {maxUses:10,consumeOnEmpty:true};
   // Older arrows tracked individually must not become bundles of twenty.
   const bundle=/\b(\d+) pieces per bundle\b/i.exec(item.details||item.description||'');
@@ -20,8 +24,41 @@ export function defaultItemUses(item) {
 }
 
 export function itemUses(item) {
+  const jewel=jewelState(item);
+  if(jewel)return {maxUses:jewel.maxCharges,usesLeft:item.qty===0?0:Math.max(0,jewel.maxCharges-jewelChargesSpent(item,jewel)),consumeOnEmpty:false};
   const defaults=defaultItemUses(item),maxUses=item.maxUses??defaults.maxUses;
   return {maxUses,usesLeft:item.qty===0?0:(item.usesLeft??maxUses),consumeOnEmpty:item.consumeOnEmpty??defaults.consumeOnEmpty};
+}
+
+export function jewelChargesSpent(item,jewel) {
+  if(item.jewelSpent!==undefined)return item.jewelSpent;
+  if(item.maxUses===0||item.usesLeft===undefined)return 0;
+  return Math.max(0,Math.min(JEWEL_MAX_CHARGES,(item.maxUses??jewel.maxCharges)-item.usesLeft));
+}
+
+export function activateJewel(character,item,action,condition) {
+  const jewel=jewelState(item);
+  if(!jewel||!character.items.includes(item)||item.qty<1)return false;
+  if(action==='dawn'){
+    if(!jewelChargesSpent(item,jewel))return false;
+    Object.assign(item,{jewelSpent:0,maxUses:jewel.maxCharges,usesLeft:jewel.maxCharges,consumeOnEmpty:false});
+    return true;
+  }
+  if(action==='extinguish'&&item.jewelLit){
+    delete item.jewelLit;
+    return true;
+  }
+  if(!item.attuned)return false;
+  if(action==='light'&&!item.jewelLit){
+    item.jewelLit=true;
+    return true;
+  }
+  const escape=action==='escape'&&jewel.acBonus>=2&&JEWEL_ESCAPE_CONDITIONS.includes(condition)&&character.conditions.includes(condition);
+  if(action!=='invisibility'&&!(action==='reroll'&&jewel.acBonus>=2)&&!(action==='teleport'&&jewel.key==='exalted')&&!escape)return false;
+  if(!spendItemUse(character,item))return false;
+  if(escape)character.conditions=character.conditions.filter(value=>value!==condition);
+  if(action==='invisibility')character.concentration='Invisibility';
+  return true;
 }
 
 export function removeEmptyItems(character) {
@@ -48,6 +85,7 @@ export function setItemQuantity(character,item,quantity) {
     if(!item.qty)item.usesLeft=0;
     else if(!before)item.usesLeft=uses.maxUses;
   }
+  if(!item.qty&&jewelState(item))delete item.jewelLit;
   removeEmptyItems(character);
 }
 
@@ -58,6 +96,8 @@ export function spendItemUse(character,item) {
   const uses=itemUses(item);
   if(uses.maxUses) {
     if(uses.usesLeft<1)return false;
+    const jewel=jewelState(item);
+    if(jewel)item.jewelSpent=jewelChargesSpent(item,jewel)+1;
     Object.assign(item,uses,{usesLeft:uses.usesLeft-1});
     if(!item.usesLeft&&uses.consumeOnEmpty) {
       item.qty--;

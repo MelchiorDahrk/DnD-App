@@ -80,8 +80,8 @@ export function createCloudUI(ui){
     }).join('')||'<p>Create a party or join an invitation to gather your companions.</p>'}</div>`;
   }
   const partyMarkup=()=>party&&!new URL(location.href).searchParams.has('invite')?play.markup():partyManagementMarkup();
-  function chooseParty(id){
-    stopParty();party=null;play.reset();selected=id;switchCharacter=true;
+  function chooseParty(id,{activateCharacter=false}={}){
+    stopParty();party=null;play.reset();selected=id;switchCharacter=activateCharacter;
     if(!id)return refresh();
     const token=generation;
     const details=new Map();
@@ -177,7 +177,7 @@ export function createCloudUI(ui){
       case 'cloud-keep-cloud':case 'cloud-keep-local':run(()=>sync.resolve(action==='cloud-keep-local'?'local':'cloud'));break;
       case 'cloud-conflict-copy':run(async()=>{const id=sync.conflict.characterId,c=copy(getState().characters.find(c=>c.id===id));if(!c)throw new Error('Export your backup before resolving the deletion.');await sync.resolve('cloud');c.id=uid();c.name=c.name.slice(0,105)+' (local copy)';getState().characters.push(c);ui.persist();});break;
       case 'cloud-create-party':if(!user){navigate('settings');break;}setModal('Gather your party',`${field('Party name','name','','text','required maxlength="100"')}${actions('Create party')}`,data=>run(async()=>{const id=await signed().createParty(String(data.get('name')).trim(),user.displayName||'Adventurer');modal.close();chooseParty(id);}));break;
-      case 'cloud-select-party':chooseParty(el.dataset.id);navigate('party');break;
+      case 'cloud-select-party':chooseParty(el.dataset.id,{activateCharacter:true});navigate('party');break;
       case 'cloud-assign-dm':{
         const id=el.dataset.partyId,p=partySummaries.get(id)||(party?.id===id?party:null);
         if(p?.ownerId!==user?.uid)break;

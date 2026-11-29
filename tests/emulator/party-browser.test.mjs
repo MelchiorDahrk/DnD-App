@@ -42,7 +42,8 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
   try{
     const make=(name,id)=>{const c=demoCharacter();c.name=name;c.id=id;linkWeaponActions(c);return c;};
     const a=make('Melchior','alice-main'),a2=make('Teyla','alice-second'),a3=make('Balin','alice-third'),b=make('Jane','bob-main');
-    alice=await open('alice',[a,a2,a3]);bob=await open('bob',[b]);
+    const b2=make('Rook','bob-private');
+    alice=await open('alice',[a,a2,a3]);bob=await open('bob',[b,b2]);
     const party=await storeCall(alice,'createParty',['The Brick Fellowship','Alice']),invite=await storeCall(alice,'invite',[party]);await storeCall(bob,'join',[invite,'Bob']);
     for(const c of [a,a2,a3])await storeCall(alice,'share',[party,c]);await storeCall(bob,'share',[party,b]);
     await Promise.all([alice,bob].map(({page})=>page.waitForFunction(()=>document.querySelectorAll('.party-player').length===4)));
@@ -59,7 +60,17 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     assert.ok(await bob.page.$eval('.party-player-row',row=>{const card=row.firstElementChild.getBoundingClientRect(),bounds=row.getBoundingClientRect();return Math.abs((card.left+card.right)/2-(bounds.left+bounds.right)/2)<1;}),'A single member is centered.');
     assert.ok(Math.abs((await bob.page.$eval('.party-player',c=>c.getBoundingClientRect().width))-widths[0])<1,'One member retains the three-column card width.');
     await storeCall(alice,'share',[party,a2]);await storeCall(bob,'share',[party,b]);await bob.page.waitForFunction(()=>document.querySelectorAll('.party-player').length===3);
-    await bob.page.setViewport({width:390,height:844});assert.equal(await bob.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await bob.page.screenshot({path:resolve(diagnostics,'party-mobile.png'),fullPage:true});await bob.page.setViewport({width:1440,height:1100});
+    for(const width of [320,390]){
+      await bob.page.setViewport({width,height:844});
+      const cards=await bob.page.$$eval('.party-player',nodes=>nodes.map(node=>{
+        const {top,left,right}=node.getBoundingClientRect();
+        const portrait=node.querySelector('.character-portrait').getBoundingClientRect();
+        return {top,left,right,portraitWidth:portrait.width};
+      }));
+      assert.ok(cards.every(card=>Math.abs(card.top-cards[0].top)<1&&card.left>=0&&card.right<=width&&card.portraitWidth>50),`Three portraits fit on one row at ${width}px`);
+      assert.equal(await bob.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }
+    await bob.page.screenshot({path:resolve(diagnostics,'party-mobile.png'),fullPage:true});await bob.page.setViewport({width:1440,height:1100});
     phase='DM assignment';
     assert.equal(await bob.page.$('[data-action="party-start-combat"]'),null);
     assert.equal(await bob.page.$('[data-action="party-rest"]'),null);
@@ -110,6 +121,21 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     await waitForQuantity(alice.page,a.id,arrows.id,arrows.qty-3);
     await click(bob.page,'party-transfer-decline');await waitForQuantity(alice.page,a.id,arrows.id,arrows.qty);
     phase='live damage and notifications';await bob.page.goto(url+'#inventory');await alice.page.goto(url+'#sheet');await click(alice.page,'hp');await fill(alice.page,'amount','4');await press(alice.page,'[data-action="hp-apply"][data-kind="damage"]');await bob.page.waitForSelector('#party-notification:not([hidden])');await press(bob.page,'#party-notification [data-action="navigate"]');await bob.page.waitForFunction(()=>location.hash==='#party'&&document.querySelector('.party-feed')?.textContent.includes('takes 4 damage'));
+    phase='notifications follow the active character';
+    await bob.page.goto(url+'#inventory');
+    await storeCall(alice,'apply',[a.id,{id:uid(),hpAction:{amount:1,kind:'damage'}}]);
+    await bob.page.waitForFunction(()=>document.querySelector('#party-notification:not([hidden])')?.textContent.includes('takes 1 damage'));
+    await press(bob.page,'#topbar [data-action="characters"]');await press(bob.page,`[data-action="switch-character"][data-id="${b2.id}"]`);await closed(bob.page);
+    await bob.page.waitForSelector('#party-notification[hidden]');
+    await bob.page.goto(url+'#settings');await press(bob.page,'.party-settings [data-action="party-session-toggle"]');await bob.page.goto(url+'#inventory');await bob.page.reload();
+    const aliceSessionCard=`#party-session-header .session-member[data-id="${alice.uid}_${a.id}"]`;
+    await bob.page.waitForSelector(aliceSessionCard);
+    assert.equal((await accountState(bob.page)).activeId,b2.id,'Background party setup keeps the active character');
+    await storeCall(alice,'apply',[a.id,{id:uid(),hpAction:{amount:1,kind:'heal'}}]);
+    await bob.page.waitForSelector(aliceSessionCard+'.reaction-healing');
+    assert.equal(await bob.page.$eval('#party-notification',node=>node.hidden),true,'Party activity stays quiet for an unshared active character');
+    await bob.page.goto(url+'#settings');await press(bob.page,'.party-settings [data-action="party-session-toggle"]');
+    await press(bob.page,'#topbar [data-action="characters"]');await press(bob.page,`[data-action="switch-character"][data-id="${b.id}"]`);await closed(bob.page);await bob.page.goto(url+'#party');
     phase='portrait reactions';await storeCall(alice,'apply',[a.id,{id:uid(),hpAction:{amount:2,kind:'heal'}}]);await bob.page.waitForSelector('[data-party-character="alice-main"].reaction-healing');assert.equal(await bob.page.$eval('[data-party-character="alice-main"] .party-heal-sparks',node=>getComputedStyle(node).display),'block');
     await storeCall(alice,'apply',[a.id,{id:uid(),live:[{key:'inspiration',before:0,after:1}]}]);await bob.page.waitForSelector('[data-party-character="alice-main"] .party-portrait.is-inspired');
     await press(bob.page,'[data-party-character="alice-main"] [data-action="party-status"]');await bob.page.waitForFunction(()=>document.querySelector('#modal-title')?.textContent==='Heroic Inspiration');await click(bob.page,'close');
@@ -198,7 +224,7 @@ test('party browser: layout, DM assignment, initiative, transfers, rests, stores
     const sold=(await accountState(bob.page)).characters.find(c=>c.id===b.id);
     assert.equal(sold.items.some(item=>item.id===rope.id),false);assert.equal(walletTotal(sold),balance-125+42);
     await click(alice.page,'close');await click(bob.page,'close');
-    phase='session header and notification preference';await click(bob.page,'party-session-toggle');await bob.page.goto(url+'#journal');await bob.page.waitForSelector('body.session-mode #party-session-header:not([hidden])');assert.equal(await bob.page.$eval('#topbar',node=>getComputedStyle(node).display),'none');await bob.page.goto(url+'#settings');await click(bob.page,'party-notifications-toggle');assert.equal((await accountState(bob.page)).settings.partyNotifications,false);await bob.page.reload();await bob.page.waitForSelector('body.session-mode');assert.equal((await accountState(bob.page)).settings.partyNotifications,false);
+    phase='session header and notification preference';await press(bob.page,'.party-heading [data-action="party-session-toggle"]');await bob.page.goto(url+'#journal');await bob.page.waitForSelector('body.session-mode #party-session-header:not([hidden])');assert.equal(await bob.page.$eval('#topbar',node=>getComputedStyle(node).display),'none');await bob.page.goto(url+'#settings');await click(bob.page,'party-notifications-toggle');assert.equal((await accountState(bob.page)).settings.partyNotifications,false);await bob.page.reload();await bob.page.waitForSelector('body.session-mode');assert.equal((await accountState(bob.page)).settings.partyNotifications,false);
     phase='session portrait effects';
     await bob.page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
     const sessionPortrait=`#party-session-header .session-member[data-id="${alice.uid}_${a.id}"]`;
