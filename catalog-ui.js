@@ -167,7 +167,7 @@ export function handleCatalogChoice(root,target,character,settings={}) {
       level.disabled=!entry?.className;
       if(entry)level.value=featureLevel(entry,character)||entry.level;
       root.querySelector('[data-catalog-preview="feat"]').innerHTML=featurePreview(entry,character,level.value);
-      if(entry)fillFields(root,featureFields(entry,character,level.value));
+      if(entry)fillFields(root,{...featureFields(entry,character,level.value),catalogId:entry.id});
       return true;
     }
     const kind=target.dataset.catalogPick,entry=pickerEntries(kind).find(option=>(option.id||option.name)===target.value);

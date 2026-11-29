@@ -32,6 +32,25 @@ const equipment = (name,group,weight,cost,details,extra={}) => ({id:slug(name),n
 
 export const WEAPONS = WEAPON_ROWS.map(([name,damage,type,properties,mastery,weight,cost,family]) => equipment(name,'Weapons',weight,cost,`${family}. ${damage} ${type.toLowerCase()}. ${properties}. Mastery: ${mastery}.`,{category:'Weapon',damage,type,properties,mastery,family}));
 
+// Weapon mastery rules adapted from SRD 5.2.1, Equipment. See README.md for attribution.
+export const WEAPON_MASTERY_RULES={
+  Cleave:'Once per turn, after you hit with a melee attack using this weapon, you can make another melee attack with it. The second creature must be within 5 feet of the first and within your reach. On a hit, deal the weapon’s damage, adding your ability modifier only if it is negative.',
+  Graze:'When an attack with this weapon misses, you can still deal damage of the weapon’s type equal to the ability modifier used for the attack roll. Increasing that modifier is the only way to increase this damage.',
+  Nick:'Once per turn, you can make the extra attack granted by the Light property during your Attack action. This uses no Bonus Action.',
+  Push:'When you hit a Large or smaller creature with this weapon, you can push it up to 10 feet directly away from you.',
+  Sap:'A creature hit by this weapon has Disadvantage on the next attack roll it makes before your next turn begins.',
+  Slow:'When you hit and damage a creature with this weapon, you can reduce its Speed by 10 feet until your next turn begins. Multiple hits with Slow can reduce its Speed by at most 10 feet.',
+  Topple:'When you hit a creature with this weapon, you can make it attempt a Constitution saving throw. The DC is 8 + your Proficiency Bonus + the ability modifier used for the attack roll. The creature falls Prone on a failure.',
+  Vex:'When you hit and damage a creature with this weapon, you gain Advantage on your next attack roll against it if you make that roll before the end of your next turn.'
+};
+export const weaponMasteryId=weapon=>`weapon-mastery-${weapon.id}`;
+export function hasWeaponMastery(character,weapon) {
+  if(!weapon.mastery)return false;
+  const id=weaponMasteryId(weapon),label=`${weapon.name} (${weapon.mastery})`.toLowerCase();
+  return character.features.some(feature=>feature.catalogId===id||
+    /^weapon mastery\b/i.test(feature.name)&&feature.description.toLowerCase().includes(label));
+}
+
 const armorRows = [
   ['Padded Armor',8,'5 GP',11,'Light',0,true],['Leather Armor',10,'10 GP',11,'Light',0,false],['Studded Leather Armor',13,'45 GP',12,'Light',0,false],
   ['Hide Armor',12,'10 GP',12,'Medium',0,false],['Chain Shirt',20,'50 GP',13,'Medium',0,false],['Scale Mail',45,'50 GP',14,'Medium',0,true],['Breastplate',20,'400 GP',14,'Medium',0,false],['Half Plate Armor',40,'750 GP',15,'Medium',0,true],
@@ -149,7 +168,7 @@ export function attackFromWeapon(weapon,character) {
   const heavyDisadvantage=weapon.properties.includes('Heavy')&&character.stats[weapon.family.endsWith('ranged')?'dex':'str']<13;
   const distance=weapon.properties.match(/\d+\/\d+ ft\./)?.[0],reach=weapon.properties.includes('Reach')?'10 ft.':'5 ft.';
   const range=weapon.family.endsWith('melee')?reach+(distance?`; thrown ${distance}`:''):distance||reach;
-  const mastery=character.features.some(f=>/^weapon mastery\b/i.test(f.name)&&f.description.toLowerCase().includes(`${weapon.name} (${weapon.mastery})`.toLowerCase()))?weapon.mastery:'';
+  const mastery=hasWeaponMastery(character,weapon)?weapon.mastery:'';
   const martialArts=character.features.find(feature=>feature.name==='Martial Arts')?.rollFormula;
   const dice=monkWeapon&&martialArts&&Number(martialArts.split('d')[1])>Number(weapon.damage.split('d')[1]||0)?martialArts:weapon.damage;
   const archery=weapon.family.endsWith('ranged')&&character.features.some(f=>f.origin&&f.name==='Fighting Style: Archery');

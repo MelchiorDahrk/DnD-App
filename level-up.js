@@ -1,5 +1,5 @@
 import {levelUp,uid,mod,SKILLS,ABILITIES,wikiURL,subclassURL,parseBackup,SAVE_VERSION,castingAbility,proficiency,abilityCheckBonus} from './model.js';
-import {FEATURE_CATALOG,featureFields,featureMatchesCharacter,isFeat} from './feature-catalog.js';
+import {FEATURE_CATALOG,featureFields,featureMatchesCharacter,isFeat,weaponMasteryFeature} from './feature-catalog.js';
 import {CLASS_OPTIONS,SUBCLASSES,SPECIES,WEAPONS,EQUIPMENT} from './catalog.js';
 import {CLASS_LEVELS,SPELL_CATALOG} from './progression-data.js';
 import {trainingFor,ensureTraining,trainingKey,TOOL_NAMES,LANGUAGE_GROUPS} from './training-rules.js';
@@ -574,7 +574,7 @@ export function applyLevelUp(character,selection={}){
     else if(choice.kind==='knowledge'){if(!c.skills.includes(option.id))c.skills.push(option.id);c.expertise.push(option.id);}
     else if(choice.kind==='save')c.saves.push(option.id);
     else if(choice.kind==='expertise')c.expertise.push(option.id);
-    else if(choice.kind==='mastery')addProgressionFeature(c,{...reference(`Weapon Mastery: ${option.label}`,className,classLevel),details:`Selected mastery: ${option.label}. Apply the mastery property when using this weapon.`},`Class · ${className}`);
+    else if(choice.kind==='mastery')addProgressionFeature(c,weaponMasteryFeature(option.item),`Class · ${className}`);
     else if(option.entry&&option.label!=='Ability Score Improvement')addProgressionFeature(c,{...option.entry,...(choice.id==='runes'?{className,subclass}:{})},`${choice.kind==='feat'?'Feat':'Class'} · ${className}`);
     else if(!option.entry&&!['spell','castingAbility'].includes(choice.kind)&&choice.id!=='order')addProgressionFeature(c,reference(`${choice.label}: ${option.label}`,subclass||className,classLevel),`Class · ${className}`);
     if(choice.id==='genie')c.genieKind=option.id;

@@ -1,6 +1,6 @@
 // Attack helpers for the 2024 rules. Summaries and sources: docs/attacks.md.
 import {attackBonus,mod,proficiency,randomDie,rollDice,signed} from './model.js';
-import {WEAPONS} from './catalog.js';
+import {WEAPONS,WEAPON_MASTERY_RULES,hasWeaponMastery} from './catalog.js';
 import {armorTrainingEffects} from './armor-class.js';
 import {characterClasses,characterClassLevel} from './character-classes.js';
 
@@ -20,7 +20,7 @@ export function attacksPerAction(character,{pactWeapon=false}={}){
   return extra?2:1;
 }
 
-export const MASTERIES=['Cleave','Graze','Nick','Push','Sap','Slow','Topple','Vex'];
+export const MASTERIES=Object.keys(WEAPON_MASTERY_RULES);
 export function attackWeapon(a) {
   if(a.weaponId!==undefined)return WEAPONS.find(w=>w.id===a.weaponId)||null;
   // Word boundaries prevent a custom "shadowblade" from becoming a longsword.
@@ -30,11 +30,7 @@ export function attackWeapon(a) {
 export function attackMastery(c,a) {
   if(a.mastery!==undefined)return a.mastery;
   const weapon=attackWeapon(a);
-  if(!weapon)return '';
-  // Old saves have no structured choices. Only a recorded choice unlocks mastery;
-  // a weapon's catalog description or class alone never grants it.
-  const choice=`${weapon.name} (${weapon.mastery})`.toLowerCase();
-  return c.features.some(f=>/^weapon mastery\b/i.test(f.name)&&f.description.toLowerCase().includes(choice))?weapon.mastery:'';
+  return weapon&&hasWeaponMastery(c,weapon)?weapon.mastery:'';
 }
 export const hasWeaponProperty=(a,property)=>attackWeapon(a)?.properties.includes(property)||false;
 export const toppleDC=(c,a)=>8+mod(c.stats[a.ability])+proficiency(c.level);

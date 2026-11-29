@@ -1,6 +1,6 @@
 import {ABILITIES, SKILLS, SAVE_VERSION, makeCharacter, parseBackup, castingAbility, mod, proficiency, randomDie, rollDice, uid, wikiURL} from './model.js';
 import {BACKGROUNDS, BASIC_EQUIPMENT, CLASS_OPTIONS, SPECIES, WEAPONS, applyStartingOptions, itemFromEquipment} from './catalog.js';
-import {FEATURE_CATALOG} from './feature-catalog.js';
+import {FEATURE_CATALOG,weaponMasteryFeature} from './feature-catalog.js';
 import {SPELL_CATALOG} from './progression-data.js';
 import {addProgressionFeature, addProgressionSpell, eligibleFeat, levelOnePlan, originFeatChoices, setClassSpell, spellKey} from './level-up.js';
 import {LANGUAGE_GROUPS, TOOL_NAMES, ensureTraining, hasArmorTraining, trainingKey} from './training-rules.js';
@@ -276,7 +276,7 @@ export function creationPlan(draft, settings = {}, through = 7) {
   for (const ch of plan?.choices || []) {
     if (ch.kind==='spell' || ch.kind==='expertise') continue;
     for (const picked of choose(4,ch.id,ch.label,ch.count,ch.options)) {
-      if (ch.kind==='mastery') referenceFeature(`Weapon Mastery: ${picked.label}`,`Selected mastery: ${picked.label}. Apply this mastery when using the weapon.`,classSource,cls.wiki);
+      if (ch.kind==='mastery') addFeature(weaponMasteryFeature(picked.item),classSource);
       else if (picked.entry) addFeature(picked.entry,classSource);
       if (ch.id==='invocations') invocation=picked.label;
       if (ch.id==='style') fightingStyle=picked.label;

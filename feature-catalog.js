@@ -1,7 +1,7 @@
 // SRD 5.2.1 summaries (CC BY 4.0); additional PHB options are brief references.
 // Presets are editable snapshots, not a character builder. See docs/catalog.md.
 import {RULES_URL, wikiURL, subclassURL, mod, signed} from './model.js';
-import {ORIGIN_FEATS, SUBCLASSES} from './catalog.js';
+import {ORIGIN_FEATS, SUBCLASSES, WEAPONS, WEAPON_MASTERY_RULES, weaponMasteryId} from './catalog.js';
 import {characterClasses,characterClassLevel} from './character-classes.js';
 import {PUBLISHED_FEATS} from './published-feat-data.js';
 
@@ -143,6 +143,21 @@ add('Species traits','Rock Gnome',[[1,'Rock Gnome Magic','Record Mending, Presti
 add('Species traits','Half-Elf',[[1,'Darkvision','Earlier-book Half-Elf: Darkvision 60 feet.'],[1,'Fey Ancestry','Earlier-book Half-Elf resistance to magical sleep and charm.'],[1,'Skill Versatility','Choose two skill proficiencies.']],{species:['Half-Elf'],source:'2014',wiki:wikiURL('Half-Elf','species','2014')});
 add('Species traits','Half-Orc',[[1,'Darkvision','Earlier-book Half-Orc: Darkvision 60 feet.'],[1,'Menacing','Intimidation proficiency.'],[1,'Relentless Endurance','Remain at 1 HP when eligible; apply HP separately.','one-long'],[1,'Savage Attacks','Additional weapon damage die on qualifying critical hits.']],{species:['Half-Orc'],source:'2014',wiki:wikiURL('Half-Orc','species','2014')});
 
+const masteryGroup='Weapon masteries',masteryWiki=wikiURL('weapons');
+for(const [name,details] of Object.entries(WEAPON_MASTERY_RULES)){
+  add(masteryGroup,'Mastery',[[1,name,details]],{wiki:masteryWiki,prerequisites:'Use a weapon whose mastery you have unlocked.'});
+}
+const masteryEntries=new Map(WEAPONS.filter(weapon=>weapon.mastery in WEAPON_MASTERY_RULES).map(weapon=>{
+  const label=`${weapon.name} (${weapon.mastery})`;
+  const entry={id:weaponMasteryId(weapon),name:`Weapon Mastery: ${label}`,group:masteryGroup,owner:'Mastery',level:1,
+    details:`${label}. ${WEAPON_MASTERY_RULES[weapon.mastery]}`,wiki:masteryWiki,source:'2024 core',prerequisites:`Requires a rule that unlocks mastery for ${weapon.name}.`,
+    earlierName:`${weapon.name} Mastery: ${weapon.mastery}`,
+    earlierDetails:[`Selected mastery: ${label}. Apply this mastery when using the weapon.`,`Selected mastery: ${label}. Apply the mastery property when using this weapon.`]};
+  return [weapon.id,entry];
+}));
+entries.push(...masteryEntries.values());
+export const weaponMasteryFeature=weapon=>masteryEntries.get(weapon.id);
+
 for(const feat of ORIGIN_FEATS)add('Origin feats','Origin',[[1,feat.name,feat.details,feat.name==='Lucky'?'pb-long':feat.name.startsWith('Magic Initiate')?'one-long':undefined]],{wiki:feat.wiki,...(feat.name==='Skilled'?{repeatable:true}:{})});
 const generalFeats=[
   ['Ability Score Improvement','Increase your chosen ability scores manually.'],['Actor','Impersonation and performance talent.'],['Athlete','Athletic movement and climbing.'],['Charger','Charge attacks and movement.'],['Chef','Cooking, rest benefits, and treats; record prepared treats separately.'],['Crossbow Expert','Crossbow handling and close-range shooting.'],['Crusher','Bludgeoning weapon tactics.'],['Defensive Duelist','Reaction defense with a Finesse weapon.'],['Dual Wielder','Enhanced two-weapon fighting.'],['Durable','Resilience and Hit Die healing.'],['Elemental Adept','Choose an element for spell damage benefits.'],['Fey-Touched','Record the chosen spells and each free casting separately.'],['Grappler','Enhanced grappling and Unarmed Strikes.'],['Great Weapon Master','Heavy-weapon damage and follow-up attacks.'],['Heavily Armored','Heavy armor training.'],['Heavy Armor Master','Heavy armor damage reduction.'],['Inspiring Leader','Temporary HP after a rest; apply manually.'],['Keen Mind','Recall and study benefits.'],['Lightly Armored','Light armor and Shield training.'],['Mage Slayer','Anti-caster tactics and a special saving throw benefit.'],['Martial Weapon Training','Martial weapon proficiency.'],['Medium Armor Master','Enhanced Medium armor use.'],['Moderately Armored','Medium armor training.'],['Mounted Combatant','Mounted attack and defense benefits.'],['Observant','Perception, Insight, Investigation, and Search benefits.'],['Piercer','Piercing damage benefits.'],['Poisoner','Craft and apply poison; track doses as consumables.'],['Polearm Master','Polearm attacks and reactions.'],['Resilient','Choose an ability and its saving throw proficiency.'],['Ritual Caster','Record chosen rituals and track its special casting separately.'],['Sentinel','Opportunity Attack and protection benefits.'],['Shadow-Touched','Record the chosen spells and each free casting separately.'],['Sharpshooter','Enhanced ranged attacks.'],['Shield Master','Shield attacks and defensive benefits.'],['Skill Expert','Record chosen proficiency and Expertise.'],['Skulker','Stealth and hiding benefits.'],['Slasher','Slashing damage tactics.'],['Speedy','Movement and escape benefits.'],['Spell Sniper','Spell attack range and cover benefits.'],['Telekinetic','Mage Hand and telekinetic movement.'],['Telepathic','Telepathy and Detect Thoughts; track free casting separately.'],['War Caster','Concentration and reaction spellcasting benefits.'],['Weapon Master','Choose a weapon mastery and record it in attack notes.']
@@ -188,6 +203,53 @@ add('Eldritch invocations','Warlock',[
 ].map(([level,name])=>[level,name,startingInvocationDetails[name]||'Invocation reference. Review level, pact, spell, and other prerequisites in your book. Record any selected spells and limited uses separately.']),{className:'Warlock',wiki:RULES_URL+'/warlock:eldritch-invocation',prerequisites:'Warlock levels and any additional pact, spell, or invocation prerequisites in your book.'});
 add('Custom resources','Custom',[[1,'Custom feature','Name and describe any feature, feat, species trait, item power, or house rule.'],[1,'Short-rest resource','Set your own name, maximum uses, dice formula, and notes.','one-short'],[1,'Long-rest resource','Set your own name, maximum uses, dice formula, and notes.','one-long'],[1,'Item charges / manual recovery','Set the item’s maximum charges and recover them according to its rules.','one-manual']],{source:'Custom',wiki:wikiURL('rules')});
 
+// Table-ready wording adapted from SRD 5.2.1 and the 2024 Player’s Handbook.
+// Match by catalog ID so similarly named earlier feats and traits keep their own rules.
+const ruleDetails={
+  'species-traits-elf-trance':'You need no sleep and cannot be put to sleep by magic. You can complete a Long Rest by meditating for 4 hours, staying conscious throughout.',
+  'species-traits-elf-keen-senses':'Gain proficiency in one of these skills: Insight, Perception, or Survival.',
+  'general-feats-feat-ability-score-improvement':'Raise one ability score by 2 or two different scores by 1 each, up to 20. You can take this feat again.',
+  'general-feats-feat-athlete':'Increase Strength or Dexterity by 1 (maximum 20). You gain a Climb Speed equal to your Speed. Standing up from Prone costs only 5 feet of movement. A running Long Jump or High Jump requires only 5 feet of movement immediately before the jump.',
+  'general-feats-feat-durable':'Increase Constitution by 1 (maximum 20). You have Advantage on Death Saving Throws. As a Bonus Action, expend and roll one Hit Point Die and regain Hit Points equal to the roll.',
+  'general-feats-feat-grappler':'Increase Strength or Dexterity by 1 (maximum 20). Once per turn, when you hit with an Unarmed Strike during the Attack action on your turn, you can both deal damage and use the Grapple option. You have Advantage on attacks against a creature you have Grappled. Moving a creature you have Grappled costs no extra movement if it is your size or smaller.',
+  'general-feats-feat-heavily-armored':'Increase Constitution or Strength by 1 (maximum 20). You gain Heavy armor training. Requires Medium armor training.',
+  'general-feats-feat-heavy-armor-master':'Increase Constitution or Strength by 1 (maximum 20). While wearing Heavy armor, reduce Bludgeoning, Piercing, and Slashing damage from attack hits against you by your Proficiency Bonus. Requires Heavy armor training.',
+  'general-feats-feat-lightly-armored':'Increase Strength or Dexterity by 1 (maximum 20). You gain training with Light armor and Shields.',
+  'general-feats-feat-martial-weapon-training':'Increase Strength or Dexterity by 1 (maximum 20). You gain proficiency with Martial weapons.',
+  'general-feats-feat-medium-armor-master':'Increase Strength or Dexterity by 1 (maximum 20). If your Dexterity is 16 or higher, you can add up to +3 from Dexterity to your AC in Medium armor. Requires Medium armor training.',
+  'general-feats-feat-moderately-armored':'Increase Strength or Dexterity by 1 (maximum 20). You gain Medium armor training. Requires Light armor training.',
+  'general-feats-feat-observant':'Increase Intelligence or Wisdom by 1 (maximum 20). Choose Insight, Investigation, or Perception. Gain proficiency in that skill or Expertise if you are already proficient. You can take the Search action as a Bonus Action.',
+  'general-feats-feat-resilient':'Choose an ability in which you lack saving throw proficiency. Increase that ability score by 1 (maximum 20) and gain proficiency in its saving throws.',
+  'general-feats-feat-sentinel':'Requires level 4+ and Strength or Dexterity 13+. Increase Strength or Dexterity by 1 (maximum 20). You can use your Reaction to make an Opportunity Attack against a creature within 5 feet of you immediately after it Disengages or hits a target other than you with an attack. Whenever you hit with an Opportunity Attack, the target’s Speed is 0 for the rest of that turn.',
+  'general-feats-feat-sharpshooter':'Increase Dexterity by 1 (maximum 20). Ranged weapon attacks ignore Half and Three-Quarters Cover. Neither long range nor an enemy within 5 feet imposes Disadvantage on your attack rolls with Ranged weapons.',
+  'general-feats-feat-skill-expert':'Increase any ability score by 1 (maximum 20). Gain proficiency in one skill, then gain Expertise in a skill in which you are proficient and lack Expertise.',
+  'general-feats-feat-speedy':'Increase Dexterity or Constitution by 1 (maximum 20). Your Speed increases by 10 feet. When you Dash on your turn, Difficult Terrain costs you no extra movement for the rest of that turn. Opportunity Attacks against you have Disadvantage.',
+  'general-feats-feat-spell-sniper':'Increase Intelligence, Wisdom, or Charisma by 1 (maximum 20). Spell attack rolls ignore Half and Three-Quarters Cover, and a nearby enemy does not impose Disadvantage on ranged spell attacks. When a spell requires an attack roll and has a range of at least 10 feet, you can extend its range by 60 feet. Requires Spellcasting or Pact Magic.',
+  'general-feats-feat-war-caster':'Increase Intelligence, Wisdom, or Charisma by 1 (maximum 20). You have Advantage on Constitution saves to maintain Concentration. When a creature provokes an Opportunity Attack by leaving your reach, you can use your Reaction to cast a spell that takes one action and targets only that creature. You can perform Somatic components while holding weapons or a Shield. Requires Spellcasting or Pact Magic.',
+  'general-feats-feat-weapon-master':'Increase Strength or Dexterity by 1 (maximum 20). Choose a Simple or Martial weapon type you are proficient with. You can use that weapon’s mastery property. After each Long Rest, you can choose a different eligible weapon type.',
+  'fighting-styles-style-fighting-style-archery':'Add +2 to attack rolls you make with Ranged weapons.',
+  'fighting-styles-style-fighting-style-blind-fighting':'You have Blindsight out to 10 feet.',
+  'fighting-styles-style-fighting-style-defense':'Gain +1 to AC while wearing Light, Medium, or Heavy armor.',
+  'fighting-styles-style-fighting-style-dueling':'Add +2 to damage rolls when wielding a Melee weapon in one hand and no other weapons.',
+  'fighting-styles-style-fighting-style-great-weapon-fighting':'Treat a damage-die roll of 1 or 2 as a 3 when you attack with a Melee weapon you are holding in both hands. The weapon must have the Two-Handed or Versatile property.',
+  'fighting-styles-style-fighting-style-thrown-weapon-fighting':'Add +2 to damage rolls when you hit with a ranged attack using a weapon with the Thrown property.',
+  'fighting-styles-style-fighting-style-two-weapon-fighting':'Add your ability modifier to the damage from the Light property’s extra attack if that damage does not already include the modifier.',
+  'epic-boons-boon-boon-of-combat-prowess':'Increase one ability score by 1 (maximum 30). You can turn a missed attack roll into a hit. This benefit is available again when your next turn begins.',
+  'epic-boons-boon-boon-of-dimensional-travel':'Increase one ability score by 1 (maximum 30). Immediately after an Attack or Magic action, you can teleport up to 30 feet to an unoccupied space you can see.',
+  'epic-boons-boon-boon-of-fate':'Increase one ability score by 1 (maximum 30). When you or another creature within 60 feet succeeds or fails a D20 Test, you can roll 2d4 and add or subtract that total from the roll. The benefit returns when you roll Initiative or finish a Short or Long Rest.',
+  'epic-boons-boon-boon-of-irresistible-offense':'Increase Strength or Dexterity by 1 (maximum 30). Your Bludgeoning, Piercing, and Slashing damage ignores Resistance. When you roll a natural 20 on an attack, you can add damage equal to the ability score this feat increased. Use the attack’s damage type.',
+  'epic-boons-boon-boon-of-spell-recall':'Increase Intelligence, Wisdom, or Charisma by 1 (maximum 30). Whenever you cast a spell with a level 1–4 slot, roll 1d4. If it matches the slot’s level, keep the slot. Requires Spellcasting.',
+  'epic-boons-boon-boon-of-the-night-spirit':'Increase one ability score by 1 (maximum 30). In Dim Light or Darkness, you have Resistance to all damage except Psychic and Radiant and can become Invisible as a Bonus Action. The Invisible condition ends immediately after you take an action, Bonus Action, or Reaction.',
+  'epic-boons-boon-boon-of-truesight':'Increase one ability score by 1 (maximum 30). You gain Truesight out to 60 feet.'
+};
+for(const entry of entries){
+  const details=ruleDetails[entry.id];
+  if(!details)continue;
+  entry.earlierDetails=[entry.details];
+  entry.details=details;
+  if(entry.name==='Trance')entry.earlierDetails.push('Elven sleep ability','Elven sleep ability.');
+}
+
 export const FEATURE_CATALOG=entries;
 export const FEATURE_GROUPS=[...new Set(entries.map(entry=>entry.group))];
 export const FEAT_SOURCES=[...new Set(entries.filter(isFeat).map(entry=>entry.book))].sort((a,b)=>a.localeCompare(b));
@@ -225,6 +287,26 @@ export function filterFeatures({character={},scope='character',group='All',sourc
 }
 export function featureRequirements(entry) {
   return [entry.className,entry.subclass,...(entry.species||[]),entry.level>1?`Level ${entry.level}+`:'',entry.prerequisites].filter(Boolean).join(' · ')||'Any character; review your chosen options';
+}
+
+// Upgrade exact stock descriptions at display time so edited notes and saved
+// character data survive. The editor also opens with the updated description.
+const descriptionUpdatesById=new Map(),descriptionUpdatesByName=new Map();
+for(const entry of entries.filter(entry=>entry.earlierDetails)){
+  descriptionUpdatesById.set(entry.id,entry);
+  for(const name of [entry.name,entry.earlierName].filter(Boolean)){
+    descriptionUpdatesByName.set(name.toLowerCase(),entry);
+  }
+}
+export function featureDescription(feature) {
+  const entry=descriptionUpdatesById.get(feature.catalogId)||descriptionUpdatesByName.get(feature.name.trim().toLowerCase());
+  if(!entry||!entry.earlierDetails.includes(feature.description.trim()))return feature.description;
+  if(feature.catalogId&&feature.catalogId!==entry.id){
+    const legacyId=/^(?:creation|progression)-/.test(feature.catalogId);
+    if(entry.group!==masteryGroup||!legacyId)return feature.description;
+  }
+  if(/dnd5e\.wikidot\.com|2014/i.test(feature.wiki))return feature.description;
+  return entry.details;
 }
 const tier=(level,steps)=>steps.reduce((value,[at,next])=>level>=at?next:value,steps[0][1]);
 export function featureLevel(entry,character) {

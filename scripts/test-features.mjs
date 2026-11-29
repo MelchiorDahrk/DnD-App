@@ -30,7 +30,14 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.setViewport({width:1440,height:1100});
   await page.goto(base,{waitUntil:'networkidle0'});
-  await page.evaluate(s=>localStorage.setItem('questlog.v2',JSON.stringify(s)),defaultPartyState());
+  const initial=defaultPartyState();
+  const fighter=initial.characters.find(c=>c.id===initial.activeId);
+  fighter.features.push(
+    {id:'legacy-trance',name:'Trance',description:'Elven sleep ability',maxUses:0,used:0,reset:'manual',shortRestRecovery:0,wiki:'',rollFormula:''},
+    {id:'legacy-mastery',name:'Weapon Mastery: Battleaxe (Topple)',description:'Selected mastery: Battleaxe (Topple). Apply this mastery when using the weapon.',maxUses:0,used:0,reset:'manual',shortRestRecovery:0,wiki:'',rollFormula:''}
+  );
+  parseBackup(JSON.stringify(initial));
+  await page.evaluate(s=>localStorage.setItem('questlog.v2',JSON.stringify(s)),initial);
   await page.reload({waitUntil:'networkidle0'});
   const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('questlog.v2')));
   const active=s=>s.characters.find(c=>c.id===s.activeId);
@@ -91,6 +98,27 @@ try{
   await page.click('#modal button[type="submit"]');
   assert.equal(active(await state()).features.at(-1).used,1);
   console.log('PASS suggestions, all-option/category/search filters, custom field preservation, class-level scaling, save/edit, 320px and 390px layouts');
+  assert.match(await page.$eval('[data-sheet-entry="legacy-trance"]',node=>node.textContent),/Long Rest.*4 hours.*conscious/);
+  assert.match(await page.$eval('[data-sheet-entry="legacy-mastery"]',node=>node.textContent),/Constitution saving throw.*Prone/);
+  await page.click('[data-action="feature"][data-id="legacy-trance"]');
+  assert.match(await value('description'),/Long Rest.*4 hours/);
+  await setValue(field('description'),'My table’s Trance notes.');await page.click('#modal button[type="submit"]');
+  await page.click('[data-action="feature"]:not([data-id])');
+  await page.select('[data-catalog-group="feat"]','Weapon masteries');await search('topple');
+  assert.ok((await options()).includes(id('Topple')));
+  const manualMastery=id('Weapon Mastery: Maul (Topple)');
+  await page.select('[data-catalog-pick="feat"]',manualMastery);
+  assert.match(await value('description'),/Constitution saving throw.*Prone/);
+  await page.click('#modal button[type="submit"]');
+  assert.equal(active(await state()).features.at(-1).catalogId,manualMastery);
+  await page.reload({waitUntil:'networkidle0'});
+  assert.match(await page.$eval('[data-sheet-entry="legacy-trance"]',node=>node.textContent),/My table’s Trance notes/);
+  assert.match(await page.$eval(`[data-sheet-entry="${active(await state()).features.at(-1).id}"]`,node=>node.textContent),/Maul.*Topple.*Prone/);
+  await page.click('[data-action="attack"]:not([data-id])');
+  await page.select('[data-catalog-pick="attack"]','maul');
+  assert.equal(await value('mastery'),'Topple');
+  await page.keyboard.press('Escape');
+  console.log('PASS old feature descriptions, edited notes, and manual mastery presets persist across reloads');
   // Large point pools retain all points and render a bounded number of controls.
   await page.click('[data-action="feature"]:not([data-id])');
   await page.select('[data-catalog-scope="feat"]','all');await search('lay on hands');

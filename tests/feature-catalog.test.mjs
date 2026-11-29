@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FEATURE_CATALOG,FEAT_GROUPS,FEAT_SOURCES,filterFeatures,featureFields} from '../feature-catalog.js';
+import {FEATURE_CATALOG,FEAT_GROUPS,FEAT_SOURCES,filterFeatures,featureFields,featureDescription,weaponMasteryFeature} from '../feature-catalog.js';
 import {CLASSES,makeCharacter,SAVE_VERSION,parseBackup,shortRest,longRest,rollFeature,validDiceFormula} from '../model.js';
-import {SUBCLASSES,SPECIES} from '../catalog.js';
+import {SUBCLASSES,SPECIES,WEAPONS,WEAPON_MASTERY_RULES,attackFromWeapon} from '../catalog.js';
+import {attackMastery} from '../attack-rules.js';
 import {catalogPicker} from '../catalog-ui.js';
 import {PUBLISHED_FEATS} from '../published-feat-data.js';
 
@@ -18,6 +19,37 @@ test('feature catalog covers every supported class, subclass, species family and
   const core=FEATURE_CATALOG.filter(e=>e.book==='Player’s Handbook (2024)');
   for(const group of ['Origin feats','General feats','Fighting styles','Epic boons'])assert.ok(core.some(e=>e.group===group),group);
   for(const e of FEATURE_CATALOG){assert.match(e.id,/^[a-z0-9-]+$/);assert.ok(e.details);assert.ok(e.group==='Custom resources'||/^https:\/\/dnd(?:5e|2024)\.wikidot.com\//.test(e.wiki));}
+});
+
+test('mechanical descriptions replace stock text on existing features and preserve custom notes',()=>{
+  const trance=find('Trance'),sentinel=find('Sentinel');
+  assert.match(featureFields(trance).description,/Long Rest.*4 hours.*conscious/);
+  assert.match(featureFields(sentinel).description,/Reaction.*within 5 feet.*Disengages.*Speed is 0/);
+  assert.equal(featureDescription({name:trance.name,description:'Elven sleep ability'}),trance.details);
+  assert.equal(featureDescription({name:'My Sentinel',description:sentinel.earlierDetails[0],catalogId:sentinel.id}),sentinel.details);
+  assert.equal(featureDescription({name:trance.name,description:'Elven sleep ability. My notes.'}),'Elven sleep ability. My notes.');
+  const legacy={name:sentinel.name,description:sentinel.earlierDetails[0],wiki:'https://dnd5e.wikidot.com/feat:sentinel'};
+  assert.equal(featureDescription(legacy),legacy.description);
+});
+
+test('mastery presets offer all properties and weapon-specific unlocks',()=>{
+  const character=makeCharacter({class:'Wizard',level:1});
+  const presets=filterFeatures({character,group:'Weapon masteries'});
+  assert.ok(Object.keys(WEAPON_MASTERY_RULES).every(name=>presets.some(entry=>entry.name===name)));
+  const battleaxe=WEAPONS.find(weapon=>weapon.id==='battleaxe'),preset=weaponMasteryFeature(battleaxe);
+  assert.ok(filterFeatures({character,group:'Weapon masteries',query:'battleaxe topple'}).includes(preset));
+  const topple=featureFields(preset).description;
+  assert.match(topple,/Constitution saving throw.*8 \+ your Proficiency Bonus \+ the ability modifier.*Prone/);
+  for(const description of preset.earlierDetails)
+    assert.equal(featureDescription({name:preset.name,description,catalogId:'creation-weapon-mastery-battleaxe-topple'}),topple);
+  character.features=[{name:preset.name,description:topple}];
+  assert.equal(attackFromWeapon(battleaxe,character).mastery,'Topple','resaving the description preserves an existing unlock');
+  character.features=[{...featureFields(find('Topple')),catalogId:find('Topple').id}];
+  assert.equal(attackFromWeapon(battleaxe,character).mastery,'');
+  character.features=[{...featureFields(preset),catalogId:preset.id,description:'My notes.'}];
+  assert.equal(attackFromWeapon(battleaxe,character).mastery,'Topple');
+  assert.equal(attackFromWeapon(WEAPONS.find(weapon=>weapon.id==='maul'),character).mastery,'');
+  assert.equal(attackMastery(character,{weaponId:battleaxe.id,mastery:''}),'');
 });
 
 test('published feat coverage includes every supported official source and specialized category',()=>{
