@@ -1,3 +1,4 @@
+import {shopItemSummary} from './shop-item-summary.js';
 import {EQUIPMENT_GROUPS,findEquipment} from './catalog.js';
 import {filterEquipment,statPreview} from './catalog-ui.js';
 import {contentEnabled} from './content-sources.js';
@@ -121,6 +122,7 @@ export function createShopUI(ui) {
       put('[data-shop-merchandise]','');
     });
   }
+  const summaryMarkup=entry=>shopItemSummary(entry).map((line,i)=>'<small class="shop-quick-stat'+(i?' shop-quick-secondary':'')+'">'+esc(line)+'</small>').join('');
   function renderBrowse() {
     const shop=view?.shop;
     if(!shop||!root())return;
@@ -135,7 +137,7 @@ export function createShopUI(ui) {
     }):Object.entries(shop.items).map(([id,line])=>({id,entry:merchandiseEntry(line),price:line.priceCp,stock:line.stock}));
     const visible=rows.filter(({entry})=>entry&&`${entry.name} ${entry.group||entry.category} ${entry.rarity||''}`.toLowerCase().includes(query))
       .sort((a,b)=>a.entry.name.localeCompare(b.entry.name));
-    put('[data-shop-merchandise]',visible.map(({id,entry,price,stock,info})=>`<article class="shop-item"><div class="shop-item-art">${itemIconMarkup(entry)}</div><div class="shop-item-text"><strong>${esc(entry.name)}</strong><small>${esc(entry.group||entry.category)}${entry.magic?' · '+esc(entry.rarity):''}</small>${info?`<small>${esc(info)}</small>`:''}</div><div class="shop-item-price"><strong>${esc(info?'—':formatPrice(price))}</strong><span class="badge" ${stock===null?'aria-label="Unlimited stock"':''}>${stock===null?'∞':stock===0?'Sold Out':esc(stock)+' available'}</span></div>${action('detail',selling?'Sell…':'View','btn btn-sm',dataId(id)+(selling&&info?' disabled':''))}</article>`).join('')||status(selling?'No matching items in this character’s pack.':'No matching merchandise.'));
+    put('[data-shop-merchandise]',visible.map(({id,entry,price,stock,info})=>`<article class="shop-item"><div class="shop-item-art">${itemIconMarkup(entry)}</div><div class="shop-item-text"><strong>${esc(entry.name)}</strong>${summaryMarkup(entry)||'<small>'+esc(entry.group||entry.category)+'</small>'}${info?`<small>${esc(info)}</small>`:''}</div><div class="shop-item-price"><strong>${esc(info?'—':formatPrice(price))}</strong><span class="badge" ${stock===null?'aria-label="Unlimited stock"':''}>${stock===null?'∞':stock===0?'Sold Out':esc(stock)+' available'}</span></div>${action('detail',selling?'Sell…':'View','btn btn-sm',dataId(id)+(selling&&info?' disabled':''))}</article>`).join('')||status(selling?'No matching items in this character’s pack.':'No matching merchandise.'));
   }
   function showDetails(id) {
     const {shop,mode,characterId}=view,character=characters().find(c=>c.id===characterId);
@@ -225,7 +227,7 @@ export function createShopUI(ui) {
     const {type,items}=view.draft;
     const matches=filterEquipment(SHOP_EQUIPMENT,{query,group,settings:settings()})
       .filter(item=>!Object.hasOwn(items,item.id)&&(!item.magic||matchesShopMagic(item,type)));
-    put('[data-shop-catalog]',matches.slice(0,40).map(entry=>`<div class="shop-catalog-row"><div class="shop-item-art">${itemIconMarkup(entry)}</div><span><strong>${esc(entry.name)}</strong><small>${esc(entry.group)} · ${esc(entry.cost)}</small></span>${action('add','Add','btn btn-sm',dataId(entry.id)+` aria-label="Add ${esc(entry.name)}"`)}</div>`).join('')
+    put('[data-shop-catalog]',matches.slice(0,40).map(entry=>`<div class="shop-catalog-row"><div class="shop-item-art">${itemIconMarkup(entry)}</div><span><strong>${esc(entry.name)}</strong><small>${esc(entry.cost)}</small>${summaryMarkup(entry)}</span>${action('add','Add','btn btn-sm',dataId(entry.id)+` aria-label="Add ${esc(entry.name)}"`)}</div>`).join('')
       +(matches.length>40?status(`Showing 40 of ${matches.length}. Search to narrow the list.`):matches.length?'':status('No matching catalog items.')));
   }
   function renderMagicTypes() {

@@ -108,6 +108,9 @@ dialog:has([data-shop-view]){width:min(760px,calc(100% - 32px))}
 .shop-list-row{grid-template-columns:minmax(0,1fr) auto}
 .shop-item{grid-template-columns:44px minmax(0,1fr) minmax(4.5rem,auto) auto}
 .shop-item-text,.shop-catalog-row>span,.shop-item-price{display:grid;gap:4px;min-width:0}
+.shop-item-text .shop-quick-stat,.shop-catalog-row .shop-quick-stat{color:var(--text-primary);font-size:11px;line-height:1.35}
+.shop-item-text .shop-quick-secondary,.shop-catalog-row .shop-quick-secondary{color:var(--text-secondary)}
+.shop-item-text>strong{line-height:1.2}
 .shop-item-text small,.shop-catalog-row small,.shop-list-row small,.shop-edit-values small,.shop-message{color:var(--text-secondary);font-size:11px}
 .shop-feedback{color:var(--text-primary);font-size:12px;margin:8px 0}
 .shop-feedback:empty{margin:0}
