@@ -83,7 +83,7 @@ export class PartyStore {
       if(root?.exists()){
         shared=`parties/${owned.meta.partyId}/characters/${this.uid}_${owned.character.id}`;
         const snapshot=await tx.get(this.ref(shared));previous=snapshot.exists()?snapshot.data():null;
-        if(previous)projection=await this.sharedData(owned.character);
+        if(previous)projection=await this.sharedData(owned.character,owned.meta.partyId);
       }
     }
     chunks.forEach((json,i)=>tx.set(this.ref(`${owned.path}/content/${i}`),{json}));

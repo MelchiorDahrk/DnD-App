@@ -311,7 +311,7 @@ function validateCharacter(c) {
     )),'invalid spell casting grants.'));
   // Optional stable key: older saves need no migration, future keys fall back safely.
   c.spells.forEach(v=>requireThat(v.spellIconKey===undefined||(string(v.spellIconKey,100)&&/^[a-z0-9-]*$/.test(v.spellIconKey)),'invalid spell icon.'));
-  c.notes.forEach(v=>requireThat(string(v.title,200)&&v.title.trim()&&string(v.body,100000)&&string(v.tag,100)&&typeof v.pinned==='boolean'&&string(v.updated,100)&&!Number.isNaN(Date.parse(v.updated)),'invalid note.'));
+  c.notes.forEach(v=>requireThat(string(v.title,200)&&v.title.trim()&&string(v.body,100000)&&string(v.tag,100)&&typeof v.pinned==='boolean'&&string(v.updated,100)&&!Number.isNaN(Date.parse(v.updated))&&(v.sharedPartyId===undefined||typeof v.sharedPartyId==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v.sharedPartyId)),'invalid note.'));
   c.features.forEach(v=>requireThat(string(v.name,200)&&v.name.trim()&&string(v.description)&&string(v.wiki,2000)&&integerIn(v.maxUses,0,999)&&integerIn(v.used,0,v.maxUses)&&['short','long','manual'].includes(v.reset)&&string(v.rollFormula,30)&&(v.rollFormula===''||validDiceFormula(v.rollFormula)),'invalid feature.'));
   c.features.forEach(v=>requireThat(integerIn(v.shortRestRecovery,0,v.maxUses),'invalid short-rest recovery.'));
   c.features.forEach(v=>requireThat(v.catalogId===undefined||string(v.catalogId,200),'invalid feature catalog reference.'));

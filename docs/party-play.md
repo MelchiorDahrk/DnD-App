@@ -263,3 +263,9 @@ Extract the SRD text with Python and `pypdf`, then run the importer:
 python -c "from pypdf import PdfReader; from pathlib import Path; Path('srd.txt').write_text('\n'.join(p.extract_text() for p in PdfReader('srd.pdf').pages[245:]), encoding='utf-8')"
 node scripts/build-creature-catalog.mjs 5e-SRD-Monsters.json srd.txt
 ```
+
+## Shared journal
+
+A signed-in player with a character shared to a party can check **Share with party** while creating or editing a journal entry. Entries are private by default, including existing entries. The checkbox applies only to the character's current party; subsequent edits are shared until it is unchecked. The party's **Journal** button lists opted-in entries with their character author and date, read-only. The same entries are available in a read-only shared character sheet.
+
+The private note stores its target party ID. The existing member-only shared sheet projection includes only an allowlisted copy of opted-in entries; no new Firestore permissions are required. Edits, revocation and deletion synchronize through the normal transactional cloud queue. Removing or re-sharing a character clears prior consent when starting a new share. Imports and copied characters start with private entries. A previously read entry cannot be recalled from another person's memory or copy.

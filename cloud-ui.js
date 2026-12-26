@@ -1,7 +1,7 @@
 import {createFirebaseClient,authMessage} from './firebase-client.js';
 import {CloudStore} from './cloud-store.js';
 import {CharacterSync} from './cloud-sync.js';
-import {accountKey,emptyState,copy} from './cloud-model.js';
+import {accountKey,emptyState,copy,clearJournalSharing} from './cloud-model.js';
 import {parseBackup,uid,ABILITIES,SKILLS,mod,signed as signedNumber,skillBonus,saveBonus,walkingSpeed} from './model.js';
 import {characterHero} from './character-hero.js';
 import {icon,conditionIcon} from './icons.js';
@@ -56,14 +56,54 @@ export function createCloudUI(ui){
         ${resources?`<section class="party-resource-section" aria-label="Resources"><h3>Resources</h3><div class="party-resources">${resources}</div></section>`:''}
         ${detail?`<div class="party-rest-state"><div class="party-resource"><span>Hit Dice</span><strong>${esc(hitDice)}</strong></div><div class="party-resource"><span>Death saves</span><strong>${esc(live.deathSuccess)} <small>success ·</small> ${esc(live.deathFailure)} <small>failure</small></strong></div></div>`:''}
       `:'<p class="party-loading" role="status">Loading live state…</p>'}
-      ${detail?`${readOnlyDetails(sheet,live)}<p class="form-help">Read-only shared sheet. Personal notes and private content stay with the owner.</p>`:`<div class="cloud-actions party-card-actions">${btn('cloud-view','View shared sheet','btn btn-primary',`data-id="${esc(c.id)}"`)}${c.ownerId===user?.uid?btn('cloud-unshare','Remove from party','btn btn-ghost',`data-id="${esc(c.characterId)}"`):''}</div>`}</div></article>`;
+      ${detail?`${readOnlyDetails(sheet,live)}<p class="form-help">Read-only shared sheet. Unshared journal entries and private content stay with the owner.</p>`:`<div class="cloud-actions party-card-actions">${btn('cloud-view','View shared sheet','btn btn-primary',`data-id="${esc(c.id)}"`)}${c.ownerId===user?.uid?btn('cloud-unshare','Remove from party','btn btn-ghost',`data-id="${esc(c.characterId)}"`):''}</div>`}</div></article>`;
+  }
+  function journalParty(characterId){
+    const id=sync?.meta.get(characterId)?.partyId;
+    if(!user||!id)return null;
+    const p=party?.id===id?party:partySummaries.get(id);
+    return {id,name:p?.name||''};
+  }
+  function journalEntriesMarkup(entries){
+    return entries.map(n=>`<details class="party-journal-entry"><summary><strong>${esc(n.title)}</strong><small>${esc(n.author||'')}${n.author?' · ':''}${esc(n.tag)} · ${esc(new Date(n.updated).toLocaleDateString())}</small></summary><p class="detail-paragraph">${esc(n.body)}</p></details>`).join('');
+  }
+  function refreshPartyJournal(force=false){
+    const view=modal.querySelector('[data-party-journal]');
+    if(!view||!modal.open)return;
+    const id=view.dataset.partyJournal,p=party?.id===id?party:partySummaries.get(id);
+    // Never expose a stale modal after the user's membership has been removed.
+    if(!user||!partyIds.includes(id)||!p){view.replaceChildren();view.textContent='Party journal is unavailable.';delete view.dataset.journalRevision;return;}
+    const characters=p.characters.filter(c=>c.sheet);
+    const revision=JSON.stringify(characters.map(c=>[c.id,c.detailsHash]).sort((a,b)=>a[0].localeCompare(b[0])));
+    if(!force&&view.dataset.journalRevision===revision)return;
+    view.dataset.journalRevision=revision;
+    view.innerHTML='<p class="form-help" role="status">Loading shared entries…</p>';
+    const token=generation,owner=user.uid,request=uid();view.dataset.journalRequest=request;
+    Promise.allSettled(characters.map(c=>signed().readShared(id,c.id))).then(results=>{
+      if(!view.isConnected||!modal.open||token!==generation||user?.uid!==owner||!partyIds.includes(id)||view.dataset.journalRequest!==request||view.dataset.journalRevision!==revision)return;
+      const entries=[];
+      let unavailable=false;
+      for(let i=0;i<results.length;i++){
+        const result=results[i];
+        if(result.status!=='fulfilled'||result.value.detailsHash!==characters[i].detailsHash){unavailable=true;continue;}
+        for(const n of result.value.sheet.details.journal||[])entries.push({...n,author:result.value.sheet.name});
+      }
+      entries.sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated));
+      view.innerHTML=(entries.length?journalEntriesMarkup(entries):'<p class="form-help">No shared journal entries yet.</p>')+(unavailable?`<p class="form-help">Some entries are unavailable. ${btn('cloud-party-journal-retry','Retry','btn btn-sm')}</p>`:'');
+    });
+  }
+  function openPartyJournal(id){
+    const p=party?.id===id?party:partySummaries.get(id);
+    if(!user||!partyIds.includes(id)||!p){toast('Party journal is unavailable.',true);return;}
+    setModal('Party journal',`<p class="modal-intro">${esc(p.name)} · Entries explicitly shared by party members. Read-only.</p><div data-party-journal="${esc(id)}"></div><div class="modal-actions">${btn('close','Close','btn btn-primary')}</div>`);
+    refreshPartyJournal();
   }
   function readOnlyDetails(sheet,live){
     if(!sheet.details||!live)return '';
     const c={...sheet,...sheet.details,...live};
     const rows=(entries,format)=>entries.map(entry=>`<div class="action-row"><div class="action-info">${format(entry)}</div></div>`).join('');
     const skillRow=(label,value)=>`<div class="party-skill"><span>${esc(label)}</span><strong>${signedNumber(value)}</strong></div>`;
-    return `<div class="party-details"><section class="ability-section"><div class="section-heading"><h3>Abilities</h3></div><div class="ability-grid">${Object.entries(ABILITIES).map(([key,label])=>`<div class="ability-card"><div class="ability-label">${label}</div><div class="ability-mod">${signedNumber(mod(c.stats[key]))}</div><span class="ability-score">${esc(c.stats[key])}</span></div>`).join('')}</div></section><section class="panel"><div class="panel-heading"><h2>${icon('shield')}Saving throws & skills</h2></div><div class="panel-body"><p class="party-movement">Speed ${walkingSpeed(c)} ft</p><h3>Saving throws</h3><div class="party-skill-grid">${Object.entries(ABILITIES).map(([key,label])=>skillRow(label,sheet.details.saveBonuses?.[key]!==undefined?sheet.details.saveBonuses[key]-2*(c.exhaustion||0):saveBonus(c,key))).join('')}</div><h3>Skills</h3><div class="party-skill-grid">${Object.keys(SKILLS).map(skill=>skillRow(skill,sheet.skillBonuses?.[skill]!==undefined?sheet.skillBonuses[skill]-2*(c.exhaustion||0):skillBonus(c,skill))).join('')}</div></div></section><section class="panel"><div class="panel-heading"><h2>${icon('sword')}Attacks</h2></div>${rows(c.attacks,a=>`<strong>${esc(a.name)}</strong><small>${esc(attackDamageParts(a).map(part=>`${part.formula} ${part.type}`.trim()).join(' + '))} · ${esc(a.range)}</small>`)||'<p class="panel-body">No attacks shared.</p>'}</section><section class="panel"><div class="panel-heading"><h2>${icon('book')}Spellbook</h2></div>${rows(c.spells,s=>`<span class="party-spell-art">${spellIconMarkup(s)}</span><strong>${esc(s.name)}</strong><small>${s.level?'Level '+s.level:'Cantrip'} · ${esc(s.school)} · ${esc(s.castingTime)} · ${esc(s.range)} · ${esc(s.duration)}${s.prepared?' · Prepared':''}${s.concentration?' · Concentration':''}</small>`)||'<p class="panel-body">No spells shared.</p>'}</section></div>`;
+    return `<div class="party-details"><section class="ability-section"><div class="section-heading"><h3>Abilities</h3></div><div class="ability-grid">${Object.entries(ABILITIES).map(([key,label])=>`<div class="ability-card"><div class="ability-label">${label}</div><div class="ability-mod">${signedNumber(mod(c.stats[key]))}</div><span class="ability-score">${esc(c.stats[key])}</span></div>`).join('')}</div></section><section class="panel"><div class="panel-heading"><h2>${icon('shield')}Saving throws & skills</h2></div><div class="panel-body"><p class="party-movement">Speed ${walkingSpeed(c)} ft</p><h3>Saving throws</h3><div class="party-skill-grid">${Object.entries(ABILITIES).map(([key,label])=>skillRow(label,sheet.details.saveBonuses?.[key]!==undefined?sheet.details.saveBonuses[key]-2*(c.exhaustion||0):saveBonus(c,key))).join('')}</div><h3>Skills</h3><div class="party-skill-grid">${Object.keys(SKILLS).map(skill=>skillRow(skill,sheet.skillBonuses?.[skill]!==undefined?sheet.skillBonuses[skill]-2*(c.exhaustion||0):skillBonus(c,skill))).join('')}</div></div></section><section class="panel"><div class="panel-heading"><h2>${icon('sword')}Attacks</h2></div>${rows(c.attacks,a=>`<strong>${esc(a.name)}</strong><small>${esc(attackDamageParts(a).map(part=>`${part.formula} ${part.type}`.trim()).join(' + '))} · ${esc(a.range)}</small>`)||'<p class="panel-body">No attacks shared.</p>'}</section><section class="panel"><div class="panel-heading"><h2>${icon('book')}Spellbook</h2></div>${rows(c.spells,s=>`<span class="party-spell-art">${spellIconMarkup(s)}</span><strong>${esc(s.name)}</strong><small>${s.level?'Level '+s.level:'Cantrip'} · ${esc(s.school)} · ${esc(s.castingTime)} · ${esc(s.range)} · ${esc(s.duration)}${s.prepared?' · Prepared':''}${s.concentration?' · Concentration':''}</small>`)||'<p class="panel-body">No spells shared.</p>'}</section>${sheet.details.journal?.length?`<section class="panel"><div class="panel-heading"><h2>Shared journal</h2></div><div class="panel-body">${journalEntriesMarkup(sheet.details.journal)}</div></section>`:''}</div>`;
   }
   function partyMemberLabel(member){
     if(member.uid===user?.uid)return 'You';
@@ -85,10 +125,10 @@ export function createCloudUI(ui){
     if(!id)return refresh();
     const token=generation;
     const details=new Map();
-    stopParty=signed().watchParty(id,data=>{if(token!==generation||id!==selected)return;party=data;selectPartyCharacter();play.update(data);
+    stopParty=signed().watchParty(id,data=>{if(token!==generation||id!==selected)return;party=data;selectPartyCharacter();play.update(data);refreshPartyJournal();
       for(const c of data.characters){if(c.sheet.skillBonuses&&Number.isFinite(c.sheet.initiative))continue;const cached=details.get(c.detailsHash);if(cached?.value)c.sheet.details=cached.value;else if(!cached){details.set(c.detailsHash,{});signed().readShared(id,c.id).then(latest=>{if(token!==generation||id!==selected)return;details.set(latest.detailsHash,{value:latest.sheet.details});const current=party?.characters.find(s=>s.id===c.id);if(current&&current.detailsHash===latest.detailsHash)current.sheet.details=latest.sheet.details;refresh();}).catch(()=>{});}}
-      const view=modal.querySelector('[data-cloud-shared]');if(view){const c=party.characters.find(c=>c.id===view.dataset.cloudShared);if(c){c.sheet.details=view._details;view.innerHTML=partyCard(c,true);if(view.dataset.detailsHash!==c.detailsHash){view.dataset.detailsHash=c.detailsHash;signed().readShared(id,c.id).then(latest=>{if(!view.isConnected||token!==generation||id!==selected||latest.detailsHash!==view.dataset.detailsHash)return;const active=party.characters.find(c=>c.id===latest.id);if(active?.live&&active.live.revision>latest.live.revision)latest.live=active.live;view._details=latest.sheet.details;view.innerHTML=partyCard(latest,true);}).catch(error=>toast(error.message,true));}}else modal.close();}refresh(true);},error=>{
-      if(token!==generation||id!==selected)return;stopParty();party=null;selected='';partyIds=partyIds.filter(p=>p!==id);play.reset();store?.recoverEscrow().catch(()=>{});if(modal.querySelector('[data-cloud-shared]'))modal.close();toast('Party access ended. You may have been removed, or the party is unavailable.',true);refresh();
+      const view=modal.querySelector('[data-cloud-shared]');if(view){const c=party.characters.find(c=>c.id===view.dataset.cloudShared);if(c){c.sheet.details=view._detailsHash===c.detailsHash?view._details:{...view._details,journal:undefined};view.innerHTML=partyCard(c,true);if(view.dataset.detailsHash!==c.detailsHash){view.dataset.detailsHash=c.detailsHash;signed().readShared(id,c.id).then(latest=>{if(!view.isConnected||token!==generation||id!==selected||latest.detailsHash!==view.dataset.detailsHash)return;const active=party.characters.find(c=>c.id===latest.id);if(active?.live&&active.live.revision>latest.live.revision)latest.live=active.live;view._details=latest.sheet.details;view._detailsHash=latest.detailsHash;view.innerHTML=partyCard(latest,true);}).catch(error=>toast(error.message,true));}}else modal.close();}refresh(true);},error=>{
+      if(token!==generation||id!==selected)return;stopParty();party=null;selected='';partyIds=partyIds.filter(p=>p!==id);play.reset();store?.recoverEscrow().catch(()=>{});if(modal.querySelector('[data-cloud-shared],[data-party-journal]'))modal.close();toast('Party access ended. You may have been removed, or the party is unavailable.',true);refresh();
     });refresh();
   }
   function selectPartyCharacter(){
@@ -106,7 +146,7 @@ export function createCloudUI(ui){
   }
   function listenParties(){
     stopParties();const token=generation;
-    stopParties=store.watchParties(ids=>{if(token!==generation)return;partyIds=ids;for(const [id,stop] of summaryStops)if(!ids.includes(id)){stop();summaryStops.delete(id);partySummaries.delete(id);}for(const id of ids)if(!summaryStops.has(id))summaryStops.set(id,store.watchPartySummary(id,data=>{if(token!==generation)return;partySummaries.set(id,data);refresh(true);},()=>{}));if(!selected||!ids.includes(selected))chooseParty(ids[0]||'');refresh();},error=>toast(authMessage(error),true));
+    stopParties=store.watchParties(ids=>{if(token!==generation)return;partyIds=ids;for(const [id,stop] of summaryStops)if(!ids.includes(id)){stop();summaryStops.delete(id);partySummaries.delete(id);}for(const id of ids)if(!summaryStops.has(id))summaryStops.set(id,store.watchPartySummary(id,data=>{if(token!==generation)return;partySummaries.set(id,data);refreshPartyJournal();refresh(true);},()=>{if(token===generation){partySummaries.delete(id);refreshPartyJournal();}}));if(!selected||!ids.includes(selected))chooseParty(ids[0]||'');refreshPartyJournal();refresh();},error=>toast(authMessage(error),true));
   }
   async function changeUser(next){
     // Initial signed-out Auth readiness must not replace an active guest sheet
@@ -165,7 +205,7 @@ export function createCloudUI(ui){
         const guest=parseBackup(localStorage.getItem(accountKey(null))||JSON.stringify(emptyState()));let count=0,skipped=0;
         for(const original of guest.characters){
           if(getState().characters.length>=100)throw new Error('Account character limit reached. Originals remain in guest storage.');
-          const c=copy(original);
+          const c=clearJournalSharing(copy(original));
           if(action==='cloud-upload-copies'){c.id=uid();c.name=c.name.slice(0,105)+' (guest copy)';}
           if(getState().characters.some(c2=>c2.id===c.id)||await store.readCharacter(c.id)){skipped++;continue;}
           getState().characters.push(c);count++;
@@ -175,7 +215,7 @@ export function createCloudUI(ui){
       });break;
       case 'cloud-retry':sync?.retrySync();if(store){recoverPartyTransfers();listenParties();chooseParty(selected||partyIds[0]||'');}break;
       case 'cloud-keep-cloud':case 'cloud-keep-local':run(()=>sync.resolve(action==='cloud-keep-local'?'local':'cloud'));break;
-      case 'cloud-conflict-copy':run(async()=>{const id=sync.conflict.characterId,c=copy(getState().characters.find(c=>c.id===id));if(!c)throw new Error('Export your backup before resolving the deletion.');await sync.resolve('cloud');c.id=uid();c.name=c.name.slice(0,105)+' (local copy)';getState().characters.push(c);ui.persist();});break;
+      case 'cloud-conflict-copy':run(async()=>{const id=sync.conflict.characterId,c=copy(getState().characters.find(c=>c.id===id));if(!c)throw new Error('Export your backup before resolving the deletion.');await sync.resolve('cloud');clearJournalSharing(c);c.id=uid();c.name=c.name.slice(0,105)+' (local copy)';getState().characters.push(c);ui.persist();});break;
       case 'cloud-create-party':if(!user){navigate('settings');break;}setModal('Gather your party',`${field('Party name','name','','text','required maxlength="100"')}${actions('Create party')}`,data=>run(async()=>{const id=await signed().createParty(String(data.get('name')).trim(),user.displayName||'Adventurer');modal.close();chooseParty(id);}));break;
       case 'cloud-select-party':chooseParty(el.dataset.id,{activateCharacter:true});navigate('party');break;
       case 'cloud-assign-dm':{
@@ -201,10 +241,12 @@ export function createCloudUI(ui){
       case 'cloud-revoke':run(()=>signed().revoke(targetId,el.dataset.id));break;
       case 'cloud-join':setModal('Join your companions',`${field('Invitation link or token','invitation','','text','required maxlength="2000"')}${actions('Join party')}`,data=>run(async()=>{const value=String(data.get('invitation'));let token=value;try{token=new URL(value).searchParams.get('invite')||value;}catch{}const id=await signed().join(token,user.displayName||'Adventurer');modal.close();chooseParty(id);}));break;
       case 'cloud-join-link':run(async()=>{const url=new URL(location.href),id=await signed().join(url.searchParams.get('invite'),user.displayName||'Adventurer');url.searchParams.delete('invite');history.replaceState(null,'',url);chooseParty(id);});break;
-      case 'cloud-share':setModal('Share an adventurer',`<p>Only public sheet details and combat state are shared. Wait for pending cloud saves to finish first.</p>${getState().characters.map(c=>btn('cloud-share-character',esc(c.name),'character-option',`data-id="${esc(c.id)}" data-party-id="${esc(targetId)}"`)).join('')}`);break;
+      case 'cloud-share':setModal('Share an adventurer',`<p>Public sheet details and combat state are shared. Journal entries remain private unless individually shared. Wait for pending cloud saves to finish first.</p>${getState().characters.map(c=>btn('cloud-share-character',esc(c.name),'character-option',`data-id="${esc(c.id)}" data-party-id="${esc(targetId)}"`)).join('')}`);break;
       case 'cloud-share-character':run(async()=>{if(sync.queue.length)throw new Error('Wait for pending saves, then try sharing again.');await signed().share(targetId,getState().characters.find(c=>c.id===el.dataset.id));modal.close();if(selected===targetId)chooseParty(targetId);render();});break;
       case 'cloud-unshare':run(()=>signed().unshare(targetId,el.dataset.id));break;
-      case 'cloud-view':run(async()=>{const c=await signed().readShared(selected,el.dataset.id);setModal('Shared character sheet',`<div data-cloud-shared="${esc(c.id)}">${partyCard(c,true)}</div>`);const view=modal.querySelector('[data-cloud-shared]');view._details=c.sheet.details;view.dataset.detailsHash=c.detailsHash;});break;
+      case 'cloud-party-journal':openPartyJournal(targetId);break;
+      case 'cloud-party-journal-retry':refreshPartyJournal(true);break;
+      case 'cloud-view':run(async()=>{const c=await signed().readShared(selected,el.dataset.id);setModal('Shared character sheet',`<div data-cloud-shared="${esc(c.id)}">${partyCard(c,true)}</div>`);const view=modal.querySelector('[data-cloud-shared]');view._details=c.sheet.details;view._detailsHash=c.detailsHash;view.dataset.detailsHash=c.detailsHash;});break;
       case 'cloud-leave':{
         const wasCreator=target.ownerId===user.uid;
         const leave=async successor=>{if(sync.queue.length)throw new Error('Wait for pending cloud saves before leaving.');const offers=await signed().s.getDocs(signed().s.query(signed().s.collection(signed().db,`parties/${targetId}/transfers`),signed().s.where('senderId','==',user.uid)));for(const offer of offers.docs)if(['pending','declined'].includes(offer.data().status))await signed().reclaimTransfer(targetId,offer.id,{cancel:true});for(const c of target.characters.filter(c=>c.ownerId===user.uid))await signed().unshare(targetId,c.characterId);if(wasCreator){if(successor)await signed().transferAndLeave(targetId,successor);else await signed().closeParty(targetId);}else await signed().removeMember(targetId,user.uid);if(selected===targetId){stopParty();selected='';party=null;play.reset();}if(modal.open)modal.close();};
@@ -214,7 +256,7 @@ export function createCloudUI(ui){
     }
     return true;
   }
-  return {accountMarkup,characterMenuMarkup,partyMarkup,partyManagementMarkup,partySettingsMarkup:play.settingsMarkup,afterRender:play.mount,broadcastRoll:play.broadcastRoll,initiativeModifier:play.initiativeModifier,handle,statusText,storageKey:()=>accountKey(user?.uid),get user(){return user;},observe:hpActions=>sync?sync.observe(hpActions):true,external:()=>sync?.acceptExternal(),deferred:()=>{if(sync){sync.deliverDeferred();refresh();}},viewRoute:next=>{visibleRoute=next;},
+  return {accountMarkup,characterMenuMarkup,journalParty,partyMarkup,partyManagementMarkup,partySettingsMarkup:play.settingsMarkup,afterRender:play.mount,broadcastRoll:play.broadcastRoll,initiativeModifier:play.initiativeModifier,handle,statusText,storageKey:()=>accountKey(user?.uid),get user(){return user;},observe:hpActions=>sync?sync.observe(hpActions):true,external:()=>sync?.acceptExternal(),deferred:()=>{if(sync){sync.deliverDeferred();refresh();}},viewRoute:next=>{visibleRoute=next;},
     async start(){try{client=await createFirebaseClient();if(client)client.watch(next=>{changeUser(next).catch(error=>{accountError=authMessage(error);toast(accountError,true);});});else{accountError='Cloud accounts are disabled on this installation.';updateStatus();}}catch(error){accountError=authMessage(error);status={state:'guest',pending:0};updateStatus();}}
   };
 }

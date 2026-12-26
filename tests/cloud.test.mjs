@@ -246,3 +246,22 @@ for(const conflict of [false,true])test(`concurrent flush requests preserve ${co
   t.mock.timers.tick(1);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,conflict?1:2,'Conflicts stay paused; connection failures keep their scheduled retry.');
 });
+
+test('only explicitly opted-in journal entries project to their specific party',async()=>{
+  const c=demoCharacter();const [shared,privateNote]=c.notes;
+  shared.sharedPartyId='partyA';shared.privateMetadata='never include';privateNote.body='secret-private-body';
+  const details=publicProjection(c,'partyA').details;
+  assert.deepEqual(details.journal,[{id:shared.id,title:shared.title,body:shared.body,tag:shared.tag,updated:shared.updated}]);
+  assert.equal(publicProjection(c,'partyB').details.journal,undefined);
+  assert.equal(publicProjection(c).details.journal,undefined);
+  assert.doesNotMatch(JSON.stringify(details),/never include|secret-private-body|sharedPartyId/);
+  const restored=joinCharacter(splitCharacter(c).content,splitCharacter(c).live);
+  assert.equal(restored.notes[0].sharedPartyId,'partyA');
+  const store=new CloudStore({sdk:{},db:{}},'alice'),before=await store.sharedData(c,'partyA');
+  privateNote.body='private edit';
+  assert.equal((await store.sharedData(c,'partyA')).detailsHash,before.detailsHash);
+  shared.body='shared edit';assert.notEqual((await store.sharedData(c,'partyA')).detailsHash,before.detailsHash);
+  delete shared.sharedPartyId;assert.equal(publicProjection(c,'partyA').details.journal,undefined);
+  const invalid=structuredClone(c);invalid.notes[0].sharedPartyId=true;
+  assert.throws(()=>parseBackup(JSON.stringify({...emptyState(),characters:[invalid],activeId:invalid.id})),/invalid note/);
+});

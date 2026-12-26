@@ -144,3 +144,5 @@ dialog:has([data-shop-view]){width:min(760px,calc(100% - 32px))}
   .shop-edit-values small{grid-column:1/-1;padding:0}
   .shop-list-row .shop-controls{justify-content:flex-end;max-width:95px}
 }
+
+.party-journal-entry{border-bottom:1px solid var(--border-subtle);padding:12px 0}.party-journal-entry:last-child{border-bottom:0}.party-journal-entry summary{cursor:pointer;overflow-wrap:anywhere}.party-journal-entry summary strong,.party-journal-entry summary small{display:block;margin-left:18px}.party-journal-entry summary small{color:var(--text-secondary);margin-top:5px}.party-journal-entry .detail-paragraph{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}

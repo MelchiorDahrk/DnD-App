@@ -1,12 +1,12 @@
-import {copy,equal,splitCharacter,joinCharacter,fragments,applyFields,applyLive,CloudConflict,publicProjection,invitationToken,validPublicDetails} from './cloud-model.js';
+import {copy,equal,splitCharacter,joinCharacter,fragments,applyFields,applyLive,CloudConflict,publicProjection,invitationToken,validPublicDetails,clearJournalSharing} from './cloud-model.js';
 import {PartyStore} from './party-store.js';
 import {liveActivities} from './party-model.js';
 
 export class CloudStore extends PartyStore {
   constructor(client,uid){super();this.client=client;this.s=client.sdk;this.db=client.db;this.uid=uid;}
   ref(path){return this.s.doc(this.db,path);}
-  async sharedData(character){
-    const sheet=publicProjection(character),details=sheet.details;delete sheet.details;
+  async sharedData(character,partyId){
+    const sheet=publicProjection(character,partyId),details=sheet.details;delete sheet.details;
     const chunks=fragments(details),hash=async text=>Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),n=>n.toString(16).padStart(2,'0')).join('');
     const [detailsHash,sheetHash]=await Promise.all([hash(chunks.join('')),hash(JSON.stringify(sheet))]);
     return {sheet,chunks,detailsHash,sheetHash};
@@ -70,7 +70,7 @@ export class CloudStore extends PartyStore {
         if(!meta||meta.deleted)throw new CloudConflict(['character deleted on another device']);
         const currentLive=liveSnap.data();
         let content=null,oldChunks=null;
-        const contentChanged=!!operation.content?.length;
+        let contentChanged=!!operation.content?.length;
         if(contentChanged||operation.live?.some(change=>['slotMax','featureMax'].includes(change.key))){
           const original=await this.readContent(tx,path,meta);
           oldChunks=fragments(original);content=applyFields(original,operation.content||[],operation);
@@ -83,8 +83,9 @@ export class CloudStore extends PartyStore {
         const sharedMeta=sharedPath&&partyExists&&(content||operation.delete)?await tx.get(this.ref(sharedPath)):null;
         // Validate the complete merged sheet when content changes. Live-only patches
         // are bounded by rules; their base is already a validated local character.
+        if(content&&sharedMeta&&!sharedMeta.exists()&&content.notes.some(n=>n.sharedPartyId)){clearJournalSharing(content);contentChanged=true;}
         if(content){try{joinCharacter(content,nextLive);}catch{throw new CloudConflict(['sheet limits or combat values changed']);}}
-        const projection=content&&sharedMeta?await this.sharedData(joinCharacter(content,nextLive)):null;
+        const projection=content&&sharedMeta?await this.sharedData(joinCharacter(content,nextLive),meta.partyId):null;
         if(operation.delete){
           if(!operation.force&&(meta.revision!==operation.revision||currentLive.revision!==operation.liveRevision))throw new CloudConflict(['updated character being deleted']);
           tx.update(metaRef,{deleted:true,revision:meta.revision+1,name:'Deleted character',chunks:1,partyId:''});
@@ -182,8 +183,14 @@ export class CloudStore extends PartyStore {
         if(oldMember.exists()&&(await tx.get(this.ref(`parties/${meta.data().partyId}`))).exists())throw new Error('Remove this character from their current party first.');
       }
       const content=await this.readContent(tx,path,meta.data());
-      const projection=await this.sharedData(joinCharacter(content,live.data()));
-      tx.update(this.ref(path),{partyId,revision:meta.data().revision+1});
+      // Starting (or rejoining) a share never revives old journal consent.
+      const oldChunks=fragments(content);
+      if(meta.data().partyId!==partyId||!previous.exists())clearJournalSharing(content);
+      const privateChunks=fragments(content);
+      const projection=await this.sharedData(joinCharacter(content,live.data()),partyId);
+      privateChunks.forEach((json,i)=>{if(json!==oldChunks[i])tx.set(this.ref(`${path}/content/${i}`),{json});});
+      for(let i=privateChunks.length;i<oldChunks.length;i++)tx.delete(this.ref(`${path}/content/${i}`));
+      tx.update(this.ref(path),{partyId,revision:meta.data().revision+1,chunks:privateChunks.length});
       tx.set(this.ref(shared),{ownerId:this.uid,characterId:id,sheet:projection.sheet,chunks:projection.chunks.length,detailsHash:projection.detailsHash,sheetHash:projection.sheetHash});
       projection.chunks.forEach((json,i)=>tx.set(this.ref(`${shared}/sheet/${i}`),{json}));
       for(let i=projection.chunks.length;i<(previous.exists()?previous.data().chunks:0);i++)tx.delete(this.ref(`${shared}/sheet/${i}`));
@@ -194,7 +201,13 @@ export class CloudStore extends PartyStore {
     const path=this.path(id),shared=`parties/${partyId}/characters/${this.uid}_${id}`;
     await this.s.runTransaction(this.db,async tx=>{
       const [meta,projection,party]=await Promise.all([tx.get(this.ref(path)),tx.get(this.ref(shared)),tx.get(this.ref(`parties/${partyId}`))]);
-      if(meta.exists()&&meta.data().partyId===partyId)tx.update(this.ref(path),{partyId:'',revision:meta.data().revision+1});
+      if(meta.exists()&&meta.data().partyId===partyId){
+        const content=await this.readContent(tx,path,meta.data()),oldChunks=fragments(content);
+        clearJournalSharing(content);const chunks=fragments(content);
+        chunks.forEach((json,i)=>{if(json!==oldChunks[i])tx.set(this.ref(`${path}/content/${i}`),{json});});
+        for(let i=chunks.length;i<oldChunks.length;i++)tx.delete(this.ref(`${path}/content/${i}`));
+        tx.update(this.ref(path),{partyId:'',revision:meta.data().revision+1,chunks:chunks.length});
+      }
       if(projection.exists())this.removePartyProjection(tx,party,projection);
     });
   }

@@ -42,7 +42,7 @@ JSON v2 regression tests; queue storage failure and out-of-order reads.
 Implemented named parties, 256-bit invitation tokens, server-timestamped seven-day
 expiry, revocation, authenticated joins, creator membership management, leaving,
 sharing and unsharing. Membership and ownership are enforced by Rules. Public
-projections exclude journals, inventory, backstory, custom metadata, attack notes
+projections exclude unshared journal entries, inventory, backstory, custom metadata, attack notes
 and spell notes. Account emails are not used as public party display names.
 
 Files: `cloud-store.js`, `cloud-ui.js`, `firestore.rules`, `firestore.indexes.json`,

@@ -581,3 +581,29 @@ test('phase 4: public sheets larger than one document are chunked and loaded rea
   await a.apply(c.id,op({hpAction:{kind:'damage',amount:1}}));assert.equal((await sdk.getDoc(sdk.doc(a.db,path))).data().detailsHash,meta.detailsHash);
   await a.unshare(party,c.id);assert.equal((await sdk.getDocs(sdk.collection(a.db,`${path}/sheet`))).size,0);
 });
+
+test('journal sharing is opt-in, party-scoped, editable, revocable and read-only',async()=>{
+  const a=storeFor('alice'),b=storeFor('bob'),eve=storeFor('eve'),c=await create(a),party=await a.createParty('Journal table','Alice');
+  await b.join(await a.invite(party),'Bob');await a.share(party,c);
+  const sharedId='alice_'+c.id,read=()=>b.readShared(party,sharedId),path=`parties/${party}/characters/${sharedId}`;
+  assert.equal((await read()).sheet.details.journal,undefined);
+  let previous=copy(c),next=copy(c);next.notes[0].sharedPartyId=party;next.notes[1].body='secret-not-for-the-party';
+  await a.apply(c.id,op(makeOperation(previous,next)));
+  let entries=(await read()).sheet.details.journal;
+  assert.equal(entries.length,1);assert.equal(entries[0].id,c.notes[0].id);
+  assert.doesNotMatch(JSON.stringify(entries),/secret-not-for-the-party|sharedPartyId/);
+  await assertFails(sdk.getDoc(eve.ref(path+'/sheet/0')));
+  await assertFails(sdk.setDoc(b.ref(path+'/sheet/0'),{json:'{"journal":[] }'}));
+  previous=copy(next);next.notes[0].body='Updated shared entry';await a.apply(c.id,op(makeOperation(previous,next)));
+  assert.equal((await read()).sheet.details.journal[0].body,'Updated shared entry');
+  previous=copy(next);delete next.notes[0].sharedPartyId;await a.apply(c.id,op(makeOperation(previous,next)));
+  assert.equal((await read()).sheet.details.journal,undefined);
+  assert.equal((await a.readCharacter(c.id)).character.notes[0].body,'Updated shared entry');
+  previous=copy(next);next.notes[0].sharedPartyId=party;await a.apply(c.id,op(makeOperation(previous,next)));
+  await a.unshare(party,c.id);
+  assert.equal((await a.readCharacter(c.id)).character.notes[0].sharedPartyId,undefined);
+  await a.share(party,next);assert.equal((await read()).sheet.details.journal,undefined);
+  previous=(await a.readCharacter(c.id)).character;next=copy(previous);next.notes[0].sharedPartyId=party;await a.apply(c.id,op(makeOperation(previous,next)));
+  previous=copy(next);next.notes=next.notes.filter(n=>n.id!==c.notes[0].id);await a.apply(c.id,op(makeOperation(previous,next)));
+  assert.equal((await read()).sheet.details.journal,undefined);
+});

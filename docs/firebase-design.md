@@ -31,8 +31,9 @@ contracts and the JSON backup format.
   capabilities. Creators may list their party's invitation metadata separately.
 * `parties/{id}/characters/{uid_id}` and its `state/live`: explicitly shared
   projection plus small live state. Only the character owner writes; current
-  party members read. No journal, personal notes, inventory descriptions, or
-  arbitrary private metadata enter the projection.
+  party members read. Journal entries are private by default; only entries explicitly
+  opted into the current party are included. Unshared notes, inventory descriptions,
+  and arbitrary private metadata never enter the projection.
   Its `sheet/{index}` fragments contain allowlisted abilities, skills, attacks and
   spell details. Only opening a read-only sheet loads these fragments. Content
   hashes suppress unchanged projections, and live changes never transfer them.

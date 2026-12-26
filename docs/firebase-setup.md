@@ -149,8 +149,9 @@ SDK and cloud modules, and never caches cross-origin Firebase API traffic.
 4. Both users share one synced character. Open Party on both devices. Apply damage
    and healing, including temp HP. Check conditions, inspiration, slots, features,
    exhaustion and concentration. Changes should arrive without refreshing.
-5. Open a shared sheet and confirm it is read-only and contains no journal or private
-   custom data. Remove a member and confirm their listeners/access end.
+5. Open a shared sheet and confirm it is read-only and contains no unshared journal entries or private custom data. Share one journal entry,
+   read it from the party journal, then uncheck sharing and confirm it disappears.
+   Remove a member and confirm their listeners/access end.
 6. Sign into Alice on another profile. Apply simultaneous damage on both devices;
    both operations must be preserved. Conflicting text or rest/resource restoration
    edits must offer a resolution instead of silently replacing data.
