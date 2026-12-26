@@ -1,3 +1,4 @@
+import {equipmentWeaponTraining} from './equipment-effects.js';
 import {WEAPON_ROWS,TOOL_ROWS} from './training-data.js';
 
 export const trainingKey = name => String(name||'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -30,7 +31,7 @@ export function legacyTraining(c) {
 export const trainingFor = c => c.training||legacyTraining(c);
 export function ensureTraining(c) {return c.training ||= legacyTraining(c);}
 export const hasArmorTraining=(c,family)=>trainingFor(c).armor.includes(family);
-export const hasWeaponTraining=(c,weapon)=>!!weapon&&trainingFor(c).weapons.includes(weapon.id);
+export const hasWeaponTraining=(c,weapon)=>!!weapon&&(trainingFor(c).weapons.includes(weapon.id)||equipmentWeaponTraining(c,weapon.id));
 export function trainingWeapon(attack) {
   if(attack.weaponId!==undefined)return TRAINING_WEAPONS.find(w=>w.id===attack.weaponId);
   return [...TRAINING_WEAPONS].sort((a,b)=>b.name.length-a.name.length).find(w=>contains(attack.name,w.name));
@@ -39,7 +40,7 @@ export function attackIsProficient(c,a) {
   if(a.proficiencyMode==='proficient')return true;
   if(a.proficiencyMode==='untrained')return false;
   const weapon=trainingWeapon(a);
-  return c.training&&weapon?hasWeaponTraining(c,weapon):a.proficient;
+  return weapon&&equipmentWeaponTraining(c,weapon.id)|| (c.training&&weapon?hasWeaponTraining(c,weapon):a.proficient);
 }
 export function validTraining(t) {
   const list=(value,max,valid)=>Array.isArray(value)&&value.length<=max&&new Set(value).size===value.length&&value.every(valid);

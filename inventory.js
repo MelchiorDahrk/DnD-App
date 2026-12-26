@@ -1,5 +1,6 @@
+import {equipmentBonus,equipmentAdvantage} from './equipment-effects.js';
 import {EQUIPMENT,itemFromEquipment,attackFromEquipment} from './catalog.js';
-import {uid,abilityCheckBonus,proficiency,SKILLS} from './model.js';
+import {uid,abilityCheckBonus,characterProficiency,SKILLS} from './model.js';
 import {PACK_CONTENTS,equipmentName,removeEmptyItems} from './inventory-rules.js';
 import {ensureTraining,trainingKey} from './training-rules.js';
 
@@ -29,7 +30,7 @@ export function toolCheck(c,item,{skill=''}={}) {
   if(skill&&!Object.hasOwn(SKILLS,skill))throw new Error('Choose an applicable skill.');
   const trained=ensureTraining(c).tools.includes(tool.id),skilled=skill&&(c.skills.includes(skill)||c.expertise.includes(skill));
   const multiplier=skilled&&c.expertise.includes(skill)?2:trained||skilled?1:0;
-  return {ability,skill,trained,skilled:!!skilled,advantage:!!(trained&&skilled),bonus:abilityCheckBonus(c,ability)+multiplier*proficiency(c.level)};
+  return {ability,skill,trained,skilled:!!skilled,advantage:!!(trained&&skilled)||!!(skill&&equipmentAdvantage(c,'skill',skill)),bonus:abilityCheckBonus(c,ability)+multiplier*characterProficiency(c)+(skill?equipmentBonus(c,'skill',skill):0)};
 }
 
 export function itemAttack(character,item) {

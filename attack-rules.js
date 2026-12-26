@@ -1,5 +1,6 @@
+import {equipmentWeaponBonus} from './equipment-effects.js';
 // Attack helpers for the 2024 rules. Summaries and sources: docs/attacks.md.
-import {attackBonus,mod,proficiency,randomDie,rollDice,signed} from './model.js';
+import {attackBonus,mod,abilityModifier,effectiveAbilityScore,characterProficiency,proficiency,randomDie,rollDice,signed} from './model.js';
 import {WEAPONS,WEAPON_MASTERY_RULES,hasWeaponMastery} from './catalog.js';
 import {armorTrainingEffects} from './armor-class.js';
 import {characterClasses,characterClassLevel} from './character-classes.js';
@@ -33,7 +34,7 @@ export function attackMastery(c,a) {
   return weapon&&hasWeaponMastery(c,weapon)?weapon.mastery:'';
 }
 export const hasWeaponProperty=(a,property)=>attackWeapon(a)?.properties.includes(property)||false;
-export const toppleDC=(c,a)=>8+mod(c.stats[a.ability])+proficiency(c.level);
+export const toppleDC=(c,a)=>8+abilityModifier(c,a.ability)+characterProficiency(c);
 export function resolveRollMode(advantage,disadvantage) {
   return advantage===disadvantage?'normal':advantage?'advantage':'disadvantage';
 }
@@ -68,7 +69,7 @@ export function attackContext(c,a,options={}) {
   const closeRangeFeature=ranged&&(sharpshooter&&rangedWeapon?'Sharpshooter':crossbowExpert?'Crossbow Expert':spellSniper?'Spell Sniper':'');
   if(['advantage','disadvantage'].includes(a.rollMode))add('saved-mode','Saved attack mode',a.rollMode);
   if(armorTrainingEffects(c).disadvantage&&['str','dex'].includes(a.ability))add('armor-training','Worn armor without training','disadvantage');
-  if(weapon?.properties.includes('Heavy')&&c.stats[rangedWeapon?'dex':'str']<13)add('heavy','Heavy: ability score below 13','disadvantage');
+  if(weapon?.properties.includes('Heavy')&&effectiveAbilityScore(c,rangedWeapon?'dex':'str')<13)add('heavy','Heavy: ability score below 13','disadvantage');
   for(const condition of ['Blinded','Poisoned','Prone','Restrained'])if(c.conditions.includes(condition))add('condition-'+condition.toLowerCase(),condition,'disadvantage');
   if(c.conditions.includes('Frightened')&&options.fearVisible)add('condition-frightened','Frightened: source in line of sight','disadvantage');
   if(ranged&&options.closeEnemy){
@@ -114,8 +115,14 @@ export function damageFormula(c,a,{twoHanded=false,omitAbility=false,keepAbility
   let expression=a.damage.toLowerCase().replace(/\s/g,'');
   const versatile=attackWeapon(a)?.properties.match(/Versatile \((\d+d\d+)\)/)?.[1];
   if(twoHanded&&versatile)expression=expression.replace(/^\d*d\d+/,versatile);
+  // Stored damage formula uses base scores; only add equipment deltas at roll time.
+  const delta=abilityModifier(c,a.ability)-mod(c.stats[a.ability])+equipmentWeaponBonus(c,a,'weaponDamage');
+  if(delta&&(a.weaponId||/^unarmed strike$/i.test(a.name))){
+    if(/^\d+$/.test(expression))expression=String(Math.max(0,Number(expression)+delta));
+    else {const m=expression.match(/^(\d*d\d+)([+-]\d+)?$/);if(m){const value=Number(m[2]||0)+delta;expression=m[1]+(value?signed(value):'');}}
+  }
   if(omitAbility&&!keepAbility){
-    const remove=Math.max(0,mod(c.stats[a.ability]));
+    const remove=Math.max(0,abilityModifier(c,a.ability));
     if(/^\d+$/.test(expression))return String(Math.max(0,Number(expression)-remove));
     const match=expression.match(/^(\d*d\d+)([+-]\d+)?$/);
     if(match){const bonus=Number(match[2]||0)-remove;expression=match[1]+(bonus?signed(bonus):'');}

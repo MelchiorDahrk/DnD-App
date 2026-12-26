@@ -1,3 +1,4 @@
+import {equipmentAbilityScore,equipmentBonus,equipmentMovement,equipmentAdvantage,equipmentWeaponBonus} from './equipment-effects.js';
 import {validPortrait} from './portrait.js';
 import {validSheetLayout} from './sheet-layout.js';
 import {ACTION_TYPES} from './sheet-actions.js';
@@ -37,6 +38,7 @@ export const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${M
 export const mod = n => Math.floor((Number(n) - 10) / 2);
 export const signed = n => `${n >= 0 ? '+' : ''}${n}`;
 export const proficiency = level => 2 + Math.floor((level - 1) / 4);
+export const characterProficiency=c=>proficiency(c.level)+equipmentBonus(c,'proficiency');
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 // Earlier version 2 saves store Inspiration as an on/off flag.
 export const inspirationPoints = c => Number(c.inspiration);
@@ -53,19 +55,23 @@ export function spendInspiration(c) {
   c.inspiration=points-1;return true;
 }
 export const exhaustionPenalty = c => 2 * c.exhaustion;
-export const walkingSpeed = (c,armorPenalty=0) => Math.max(0,c.speed - armorPenalty - 5 * c.exhaustion);
-export const abilityCheckBonus = (c,ability) => mod(c.stats[ability]) - exhaustionPenalty(c);
-export const saveBonus = (c,ability) => abilityCheckBonus(c,ability) + (c.saves.includes(ability) ? proficiency(c.level) : 0);
-export const attackBonus = (c,a) => abilityCheckBonus(c,a.ability) + a.bonus + (attackIsProficient(c,a) ? proficiency(c.level) : 0);
+export const effectiveAbilityScore=equipmentAbilityScore;
+export const abilityModifier=(c,ability)=>mod(effectiveAbilityScore(c,ability));
+export const d20AbilityBonus=(c,ability)=>abilityModifier(c,ability)-exhaustionPenalty(c);
+export const walkingSpeed = (c,armorPenalty=0) => equipmentMovement(c,armorPenalty).walking;
+export const abilityCheckBonus = (c,ability) => d20AbilityBonus(c,ability)+equipmentBonus(c,'checks');
+export const saveBonus = (c,ability) => d20AbilityBonus(c,ability) + (c.saves.includes(ability) ? characterProficiency(c) : 0)+equipmentBonus(c,'save',ability);
+export const deathSaveBonus=c=>equipmentBonus(c,'save')-exhaustionPenalty(c);
+export const attackBonus = (c,a) => d20AbilityBonus(c,a.ability) + a.bonus+equipmentWeaponBonus(c,a,'weaponAttack') + (attackIsProficient(c,a) ? characterProficiency(c) : 0);
 export function skillBonus(c, skill) {
   const order=c.features?.some(feature=>feature.origin&&(skill==='Arcana'||skill==='Religion')&&feature.name==='Divine Order'&&feature.description.startsWith('Thaumaturge')) ||
     c.features?.some(feature=>feature.origin&&(skill==='Arcana'||skill==='Nature')&&feature.name==='Primal Order'&&feature.description.startsWith('Magician'));
-  return abilityCheckBonus(c,SKILLS[skill]) + (c.expertise.includes(skill) ? 2 : c.skills.includes(skill) ? 1 : 0) * proficiency(c.level)
-    + (order ? Math.max(1,mod(c.stats.wis)) : 0);
+  return abilityCheckBonus(c,SKILLS[skill]) + (c.expertise.includes(skill) ? 2 : c.skills.includes(skill) ? 1 : 0) * characterProficiency(c)
+    + (order ? Math.max(1,abilityModifier(c,'wis')) : 0)+equipmentBonus(c,'skill',skill);
 }
-export const initiative = c => abilityCheckBonus(c,'dex') + c.initiativeBonus
-  + (c.features?.some(f=>f.origin&&f.catalogId==='origin-feats-origin-alert') ? proficiency(c.level) : 0);
-export const passivePerception = c => 10 + skillBonus(c,'Perception') + c.passivePerceptionBonus;
+export const initiative = c => abilityCheckBonus(c,'dex') + c.initiativeBonus+equipmentBonus(c,'initiative')
+  + (c.features?.some(f=>f.origin&&f.catalogId==='origin-feats-origin-alert') ? characterProficiency(c) : 0);
+export const passivePerception = c => 10 + skillBonus(c,'Perception') + c.passivePerceptionBonus+(equipmentAdvantage(c,'skill','Perception')?5:0);
 export function validDiceFormula(value) {
   if (typeof value!=='string') return false;
   const input=value.toLowerCase().replace(/\s/g,'');
@@ -196,7 +202,7 @@ export function shortRest(c,dice=0,roller=randomDie,{skipFeatureIds=[]}={}) {
   let healing=0;
   for(const pool of pools){
     const count=counts[pool.die]??0;
-    for(let i=0;i<count;i++)healing+=Math.max(0,roller(pool.die)+mod(c.stats.con));
+    for(let i=0;i<count;i++)healing+=Math.max(0,roller(pool.die)+abilityModifier(c,'con'));
     pool.available-=count;
   }
   changeHP(c,healing,'heal');setHitDicePools(c,pools);
@@ -280,7 +286,7 @@ function validateCharacter(c) {
     requireThat(v.acBonus===undefined||integerIn(v.acBonus,-99,99),'invalid item AC bonus.');
     requireThat(v.armorId===undefined||(string(v.armorId,100)&&/^[a-z0-9-]*$/.test(v.armorId)),'invalid item armor reference.');
     requireThat(v.weaponId===undefined||(string(v.weaponId,100)&&/^[a-z0-9-]*$/.test(v.weaponId)),'invalid item weapon reference.');
-    requireThat(v.acCondition===undefined||['Always','Without armor or shield'].includes(v.acCondition),'invalid item AC condition.');
+    requireThat(v.acCondition===undefined||['Always','Without armor or shield','Without shield'].includes(v.acCondition),'invalid item AC condition.');
     requireThat(v.wielding===undefined||['Automatic','One hand','Two hands','Dual wield (2 from stack)'].includes(v.wielding),'invalid item wielding mode.');
     for(const key of ['requiresAttunement','attuned'])requireThat(v[key]===undefined||typeof v[key]==='boolean','invalid item attunement.');
     requireThat(v.maxUses===undefined||integerIn(v.maxUses,0,99999),'invalid item use limit.');

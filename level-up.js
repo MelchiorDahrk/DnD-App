@@ -1,4 +1,5 @@
-import {levelUp,uid,mod,SKILLS,ABILITIES,wikiURL,subclassURL,parseBackup,SAVE_VERSION,castingAbility,proficiency,abilityCheckBonus} from './model.js';
+import {equipmentBonus} from './equipment-effects.js';
+import {levelUp,uid,mod,SKILLS,ABILITIES,wikiURL,subclassURL,parseBackup,SAVE_VERSION,castingAbility,proficiency,characterProficiency,d20AbilityBonus,abilityModifier} from './model.js';
 import {FEATURE_CATALOG,featureFields,featureMatchesCharacter,isFeat,weaponMasteryFeature} from './feature-catalog.js';
 import {CLASS_OPTIONS,SUBCLASSES,SPECIES,WEAPONS,EQUIPMENT} from './catalog.js';
 import {CLASS_LEVELS,SPELL_CATALOG} from './progression-data.js';
@@ -466,9 +467,9 @@ export function classSpellState(spell,character,className){
   if(spell.origin===className||spell.origins?.includes(className))return {prepared:isClassPrepared(spell)};
   if(className===character.class&&(spell.classPrepared!==undefined||!spell.origin&&progressionForClass(character,className)?.prepared>0))return {prepared:isClassPrepared(spell)};
 }
-export function spellCastingStats(character,className){
-  const ability=castingAbility(character,className),bonus=proficiency(character.level);
-  return {ability,attack:bonus+abilityCheckBonus(character,ability),dc:8+bonus+mod(character.stats[ability])};
+export function spellCastingStats(character,className=character.class){
+  const ability=castingAbility(character,className),bonus=characterProficiency(character),context={className,ability};
+  return {ability,attack:bonus+d20AbilityBonus(character,ability)+equipmentBonus(character,'spellAttack',null,context),dc:8+bonus+abilityModifier(character,ability)+equipmentBonus(character,'spellDC',null,context)};
 }
 export function readySpellClasses(spell,character){
   return characterClasses(character).filter(({class:name})=>{

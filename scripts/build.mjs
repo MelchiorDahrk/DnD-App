@@ -23,7 +23,7 @@ await copyFile(resolve(root,'sheet-actions.js'),resolve(out,'sheet-actions.js'))
 await copyFile(resolve(root,'condition-usage.js'),resolve(out,'condition-usage.js'));
 for(const file of ['portrait-defaults.js','portrait-default-data.js'])await copyFile(resolve(root,file),resolve(out,file));
 await copyFile(resolve(root,'published-feat-data.js'),resolve(out,'published-feat-data.js'));
-for(const file of ['inventory-rules.js','inventory.js','armor-class.js'])await copyFile(resolve(root,file),resolve(out,file));
+for(const file of ['inventory-rules.js','inventory.js','armor-class.js','equipment-effects.js'])await copyFile(resolve(root,file),resolve(out,file));
 for(const file of ['training-data.js','training-rules.js','training-ui.js'])await copyFile(resolve(root,file),resolve(out,file));
 for(const file of ['magic-item-data.js','magic-item-prices.js','magic-item-variants.js','jewel-of-three-prayers.js'])await copyFile(resolve(root,file),resolve(out,file));
 await copyFile(resolve(root,'treasure-data.js'),resolve(out,'treasure-data.js'));

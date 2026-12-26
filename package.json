@@ -41,6 +41,7 @@
     "test:references": "node scripts/test-reference-links.mjs",
     "build:magic-items": "node scripts/build-magic-catalog.mjs",
     "test:magic-items": "node scripts/test-magic-items.mjs",
+    "test:equipment-effects": "node scripts/test-equipment-effects.mjs",
     "test:ac": "node scripts/test-armor-class.mjs",
     "test:training": "node scripts/test-training.mjs",
     "test:inventory": "node scripts/test-inventory.mjs",

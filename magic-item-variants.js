@@ -93,6 +93,14 @@ function variantChoices(item) {
   if(key==='bag-of-tricks'){
     return {choices:['Gray','Rust','Tan'].map((label,index)=>({label,tables:[item.tables[index]]}))};
   }
+  if(key==='ioun-stone'){
+    const types=[['Absorption','Very Rare'],['Agility','Very Rare'],['Awareness','Rare'],['Fortitude','Very Rare'],['Greater Absorption','Legendary'],['Insight','Very Rare'],['Intellect','Very Rare'],['Leadership','Very Rare'],['Mastery','Legendary'],['Protection','Rare'],['Regeneration','Legendary'],['Reserve','Rare'],['Strength','Very Rare'],['Sustenance','Rare']];
+    const markers=types.map(([label,rarity])=>item.details.indexOf(label+' ('+rarity+').'));
+    return {choices:types.map(([label,rarity],i)=>({label,rarity,details:item.details.slice(0,markers[0])+item.details.slice(markers[i],markers[i+1]??item.details.length)}))};
+  }
+  // Spellcasting focuses whose bonus depends on the selected rarity.
+  const rarityBonusItems=new Set(['rod-of-the-pact-keeper','2014-moon-sickle','2014-all-purpose-tool','2014-arcane-grimoire','2014-bloodwell-vial','2014-amulet-of-the-devout','2014-rhythm-makers-drum','2014-fate-dealers-deck']);
+  if(rarityBonusItems.has(key)&&item.rarities?.length>1)return {choices:item.rarities.map(rarity=>({label:rarity,rarity}))};
   return null;
 }
 
