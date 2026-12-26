@@ -1,4 +1,4 @@
-import {access,mkdir,cp,readFile} from 'node:fs/promises';
+import {access,mkdir,cp,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -22,18 +22,34 @@ function run(script, ...args) {
 export async function buildPortraitMaker({refresh=false}={}) {
   // Generated LDraw data is cached between builds; all runtime assets are self-hosted.
   const iconParts=[...new Set(Object.values(LDRAW_ICONS).flatMap(entry=>equipmentIconParts(entry).map(part=>part.id)))];
-  const stamp=createHash('sha256');
-  for(const file of [resolve(vendor,'scripts/build-parts.mjs'),resolve(root,'equipment-icons.js'),resolve(root,'scripts/lib/portrait-themes.mjs'),resolve(vendor,'presets/legacy-parts.json'),resolve(vendor,'presets/legacy-ldraw/parts/3815bp01.dat'),resolve(vendor,'presets/legacy-ldraw/parts/s/3815bp01s01.dat'),resolve(env.LDRAW_DIR,'.questlog-complete'),resolve(env.LDRAW_UNOFFICIAL_DIR,'.questlog-complete')]) {
-    const data=await readFile(file).catch(()=>null);if(data)stamp.update(data);
+  const inputFiles=[resolve(vendor,'scripts/build-parts.mjs'),resolve(root,'equipment-icons.js'),resolve(root,'scripts/lib/portrait-themes.mjs'),resolve(vendor,'presets/legacy-parts.json'),resolve(vendor,'presets/legacy-ldraw/parts/3815bp01.dat'),resolve(vendor,'presets/legacy-ldraw/parts/s/3815bp01s01.dat')];
+  const stamp=createHash('sha256'),inputStamp=createHash('sha256');
+  for(const file of inputFiles) {
+    const data=await readFile(file);
+    stamp.update(data);inputStamp.update(data);
   }
+  const inputsKey=inputStamp.digest('hex');
+  const libraryMarkers=await Promise.all([resolve(env.LDRAW_DIR,'.questlog-complete'),resolve(env.LDRAW_UNOFFICIAL_DIR,'.questlog-complete')].map(file=>readFile(file).catch(()=>null)));
+  for(const data of libraryMarkers)if(data)stamp.update(data);
   const partsKey=stamp.digest('hex');
+  const staticLdraw=resolve(vendor,'static/ldraw'),inputMarker=resolve(staticLdraw,'.questlog-parts-inputs');
+  const generatedKey=await readFile(resolve(staticLdraw,'.questlog-parts-complete'),'utf8').catch(()=>'');
+  const complete=generatedKey.length===64 && await exists(resolve(staticLdraw,'catalog.json')) &&
+    (await Promise.all(iconParts.map(id=>exists(resolve(staticLdraw,'p',`${id}.ldr`))))).every(Boolean);
+  // A validated generated library is self-contained. On a CI cache miss the
+  // durable snapshot restores that library without pretending that the raw
+  // upstream LDraw archives exist. Rebuild on source changes or explicit refresh.
+  const restored=!libraryMarkers.some(Boolean) && complete &&
+    await readFile(inputMarker,'utf8').catch(()=>'')===inputsKey;
   if(refresh)run('fetch-ldraw.mjs','--refresh');
-  if(refresh || await readFile(resolve(vendor,'static/ldraw/.questlog-parts-complete'),'utf8').catch(()=>'')!==partsKey ||
-    !(await Promise.all(iconParts.map(id=>exists(resolve(vendor,'static/ldraw/p',`${id}.ldr`))))).every(Boolean)) {
+  if(refresh || !complete || (!restored && generatedKey!==partsKey)) {
     await mkdir(resolve(root,'.cache'),{recursive:true});
     run('fetch-ldraw.mjs');
     run('build-parts.mjs');
+  } else if(restored) {
+    console.log('Using verified generated LDraw snapshot (raw libraries not required)');
   }
+  await writeFile(inputMarker,inputsKey);
   checkFantasyCatalog();
   const {catalog:presets}=await buildPresets();
   await mkdir(resolve(vendor,'static/preset-thumbs'),{recursive:true});

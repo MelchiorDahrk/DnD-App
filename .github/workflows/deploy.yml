@@ -88,6 +88,17 @@ jobs:
           # These files are tracked: never overlay a different committed version
           # with a prefix match. Include their content and restore exact hits only.
           key: equipment-${{ steps.portraits.outputs.cache-primary-key }}-${{ hashFiles('assets/equipment/**') }}
+      - name: Fingerprint durable art snapshot
+        id: art-snapshot
+        env:
+          PORTRAIT_KEY: ${{ steps.portraits.outputs.cache-primary-key }}
+          EQUIPMENT_KEY: ${{ steps.equipment.outputs.cache-primary-key }}
+        run: echo "key=$(bash scripts/render-snapshot.sh key "$PORTRAIT_KEY" "$EQUIPMENT_KEY")" >> "$GITHUB_OUTPUT"
+      - name: Recover generated art from last successful Pages deployment
+        if: steps.portraits.outputs.cache-hit != 'true' || steps.equipment.outputs.cache-hit != 'true'
+        env:
+          SNAPSHOT_KEY: ${{ steps.art-snapshot.outputs.key }}
+        run: bash scripts/render-snapshot.sh restore https://melchiordahrk.github.io/DnD-App/_build-cache "$SNAPSHOT_KEY"
       - name: Build static app
         # A full cache miss took 73 minutes for reference rendering on SwiftShader.
         # Warm builds must report "references unchanged" and skip that work.
@@ -150,6 +161,13 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+      # Keep a non-expiring build-only snapshot on the existing Pages site.
+      # It contains public art and render descriptors, never application data.
+      - name: Preserve generated art for the next cold-cache build
+        if: github.event_name != 'pull_request'
+        env:
+          SNAPSHOT_KEY: ${{ steps.art-snapshot.outputs.key }}
+        run: bash scripts/render-snapshot.sh pack dist/_build-cache "$SNAPSHOT_KEY"
       - name: Name the Pages artifact for this build attempt
         if: github.event_name != 'pull_request'
         id: pages-artifact
