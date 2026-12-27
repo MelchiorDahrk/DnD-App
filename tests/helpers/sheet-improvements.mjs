@@ -326,6 +326,17 @@ export async function checkSheetImprovements(page,{base,original,root}) {
   await page.click('.hp-manage');
   assert.deepEqual(await page.$$eval('#modal [data-action="hp-apply"]',nodes=>nodes.map(n=>n.dataset.kind)),['damage','heal','temp']);
   await page.click('#modal [data-action="close"]');
+  // The Status panel spends/restores hit dice without rolling or editing HP.
+  const hitDieSelector='[data-action="hit-die"][data-die="10"]';
+  assert.equal(await page.$$eval(hitDieSelector,n=>n.length),3);
+  await page.click(`${hitDieSelector}[data-used="1"]`);
+  assert.equal(active(await state()).hitDice,2);
+  assert.equal(active(await state()).hp,c.hp);
+  assert.match(await page.$eval('[data-hit-dice-row="10"] .hit-dice-count',n=>n.textContent),/2\/3 d10/);
+  await page.reload({waitUntil:'load'});
+  assert.equal(await page.$$eval(`${hitDieSelector}.used`,n=>n.length),1,'Spent die survives reload');
+  await page.click(`${hitDieSelector}.used[data-used="0"]`);
+  assert.equal(active(await state()).hitDice,3);
   const combat='[data-sheet-section="combat"]';
   const star=key=>`${combat} [data-action="sheet-favorite"][data-entry="${key}"]`;
   await page.click(star('hp'));
@@ -453,5 +464,28 @@ export async function checkSheetImprovements(page,{base,original,root}) {
   await page.evaluate(s=>localStorage.setItem('questlog.v2',JSON.stringify(s)),original);
   await page.setViewport({width:1440,height:1100});
   await page.reload({waitUntil:'load'});
-  console.log('PASS inventory favorites, equipped item use, action timing, readied spells and concentration, all condition icons, saved skill filter, mobile and offline behavior');
+  // Mixed pools remain independent, including at zero remaining and after a reload.
+  const mixedFixture=structuredClone(original),mixed=active(mixedFixture);
+  Object.assign(mixed,{level:5,multiclass:[{class:'Wizard',level:2,subclass:''}],hitDice:4,hitDicePools:{10:2,6:2}});
+  await page.evaluate(s=>localStorage.setItem('questlog.v2',JSON.stringify(s)),mixedFixture);
+  await page.reload({waitUntil:'load'});
+  await page.setViewport({width:390,height:844});
+  const mixedDice='[data-action="hit-die"][data-die="6"]';
+  assert.equal(await page.$$eval(mixedDice,n=>n.length),2);
+  await page.click(`${mixedDice}[data-used="1"]`);
+  assert.deepEqual(active(await state()).hitDicePools,{10:2,6:1});
+  await page.click(`${mixedDice}[data-used="2"]`);
+  assert.deepEqual(active(await state()).hitDicePools,{10:2,6:0});
+  assert.equal(active(await state()).hitDice,2);
+  await page.reload({waitUntil:'load'});
+  assert.equal(await page.$$eval(`${mixedDice}.used`,n=>n.length),2);
+  await page.click(`${mixedDice}.used[data-used="1"]`);
+  assert.deepEqual(active(await state()).hitDicePools,{10:2,6:1});
+  assert.equal(active(await state()).hitDice,3);
+  assert.equal(active(await state()).hp,mixed.hp);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mixed Hit Dice fit on mobile');
+  await page.evaluate(s=>localStorage.setItem('questlog.v2',JSON.stringify(s)),original);
+  await page.setViewport({width:1440,height:1100});
+  await page.reload({waitUntil:'load'});
+  console.log('PASS inventory favorites, equipped item use, action timing, readied spells and concentration, all condition icons, saved skill filter, mobile and offline behavior, and single/mixed Hit Dice');
 }

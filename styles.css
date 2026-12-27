@@ -665,3 +665,12 @@ html{scroll-padding-top:85px;scroll-padding-bottom:25px}button,a,input,select,te
 .cloud-synced>.icon{width:15px;height:15px;flex-shrink:0}
 @media(max-width:760px){.list-toolbar{top:65px;margin-inline:-16px;padding-inline:16px}.inventory-list .action-info{flex:1}}
 @media(max-width:370px){.list-toolbar{margin-inline:-12px;padding-inline:12px}}
+
+/* Hit Dice use the same filled/spent diamonds as other limited resources. */
+.sheet-section-body .hit-dice-controls{display:flex;flex-direction:column;gap:4px}
+.hit-dice-heading{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.hit-dice-heading small{font-size:.85em;color:var(--text-secondary)}
+.hit-dice-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%}
+.hit-dice-count{white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
+.hit-dice-row .slot-dots{margin:0;flex:1;min-width:0;flex-wrap:wrap;gap:14px;padding:8px 6px}
+.hit-dice-row .slot-dot:before{inset:-7px}
